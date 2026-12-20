@@ -23,3 +23,5 @@
 
 # executables
 *.out
+/build-tsan/
+/xcc-tsan

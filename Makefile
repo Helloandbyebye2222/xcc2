@@ -108,7 +108,18 @@ sanitize:
 	ASAN_OPTIONS=detect_leaks=0 XCC=./xcc-san ./tests/run-multi-tu.sh
 	ASAN_OPTIONS=detect_leaks=0 XCC=./xcc-san XCC_STRESS_VMEM_KB=unlimited ./tests/stress/run-stress.sh
 
+# ThreadSanitizer build in its own directory. The compiler is single-threaded
+# until track C lands, so this is a baseline: it must stay clean now, and the
+# concurrency tests of phase C5 run through it. Needs a TSan runtime (libtsan).
+TSAN_FLAGS = -std=c11 -Wall -Wextra -g -O1 -fno-omit-frame-pointer \
+             -fsanitize=thread
+tsan:
+	$(MAKE) BUILD=build-tsan BIN=xcc-tsan CFLAGS="$(TSAN_FLAGS)" xcc-tsan build-tsan/lir-tests
+	XCC=./xcc-tsan ./build-tsan/lir-tests
+	XCC=./xcc-tsan ./tests/run.sh
+	XCC=./xcc-tsan ./tests/run-multi-tu.sh
+
 clean:
-	rm -rf $(BUILD) build-san $(BIN) xcc-san
+	rm -rf $(BUILD) build-san build-tsan $(BIN) xcc-san xcc-tsan
 
 -include $(DEPS)
