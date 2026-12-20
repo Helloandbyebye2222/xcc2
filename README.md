@@ -98,10 +98,21 @@ acceptance test suite.
 
 `typedef`, `extern`, and `static` are supported at file and block scope.
 
-**Struct/union ABI:** passing and returning the compiler's naturally aligned,
-integer/pointer-only records follows the SysV AMD64 INTEGER/MEMORY subset:
-records up to 16 bytes use GPRs when the complete argument fits, while larger
-records use sret/stack memory.
+**Struct/union ABI:** passing and returning structs and unions by value
+follows the SysV AMD64 classification per eightbyte: INTEGER eightbytes use
+GPRs, `float`/`double` eightbytes use XMM registers, and a record that does not
+fit in the remaining registers goes on the stack whole. Records over 16 bytes
+use stack arguments and sret returns. A record with a `long double` member is
+class X87: it is always passed in memory, 16-byte aligned, and returned through
+sret, except a record that is exactly one `long double` (including a union of
+`long double` members), which returns in `%st0` like the scalar. Tested in both directions against GCC
+(`tests/abi/float_struct_*`). The same classification applies to records in
+the variable part of a call and to `va_arg`: a record needs all of its GPR and
+XMM slots or it is read from the overflow area whole (`tests/abi/float_vararg_*`).
+`-fabi-compat=current` (default) follows the current psABI;
+`-fabi-compat=gcc-4.3` is accepted and reserved for the pre-4.4 GCC union
+quirk, with the `abi-compat` warning to report where it applies.
+Not implemented: the `gcc-4.3` mode has no effect yet.
 
 ### setjmp / longjmp
 
@@ -257,7 +268,6 @@ internal test instrumentation and portable test suite.
 - add more builtins and GNU extensions
 - add more headers
 - arm64 support
-- broaden the SysV AMD64 ABI beyond the current integer/pointer record subset
 - compile increasingly substantial C89 programs and libraries
 
 ## Documentation

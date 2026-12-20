@@ -3,7 +3,7 @@
 # Driver-level preprocessing-only tests for -E.
 set -u
 
-XCC=./xcc
+XCC=${XCC:-./xcc}
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 

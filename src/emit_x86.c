@@ -1133,17 +1133,20 @@ static void emit_reg_to_stack(EmitCtx *c, int phys, int offset, int bytes)
 
 static void emit_record_param_spill(EmitCtx *c, const TargetDesc *td, Param *p)
 {
-    AbiArgPlan ap;
+    AbiRecordPlan rp;
     Type *ty = type_decay(p->ty);
     int off = (int)fp_disp(c, p->offset);
 
-    abi_arg_plan(ty, &ap);
-    emit_reg_to_stack(c, td->arg_regs[p->abi_gpr_start], off,
-                      ap.size < 8 ? ap.size : 8);
-    if (ap.kind == ABI_ARG_GPR_PAIR) {
-        int tail = ap.size - 8;
-        emit_reg_to_stack(c, td->arg_regs[p->abi_gpr_start + 1],
-                          off + 8, tail < 8 ? tail : 8);
+    abi_classify_record(ty, &rp);
+    for (int k = 0; k < p->abi_nparts; k++) {
+        if (p->abi_part_class[k] == ABI_CLASS_SSE)
+            /* movss for a 4-byte tail so adjacent frame bytes survive. */
+            fprintf(c->out, "  %s %s, %d(%%rbp)\n",
+                    rp.bytes[k] == 4 ? "movss" : "movsd",
+                    xmm_name(PHYS_XMM0 + p->abi_part_reg[k]), off + k * 8);
+        else
+            emit_reg_to_stack(c, td->arg_regs[p->abi_part_reg[k]],
+                              off + k * 8, rp.bytes[k]);
     }
 }
 
@@ -2254,22 +2257,24 @@ void emit_x86_function(LirFn *lf, Function *fn, AllocResult *alloc,
                 fp_disp(&ctx, fn->abi_sret_offset));
 
     for (Param *p = fn->params; p; p = p->next) {
-        if (p->abi_sse_start >= 0) {
+        int is_record = abi_type_is_record_pass(type_decay(p->ty));
+
+        if (p->abi_nparts == 0)
+            continue;
+        if (!is_record && p->abi_part_class[0] == ABI_CLASS_SSE) {
             fprintf(out, "  %s %s, %ld(%%rbp)\n",
                     type_same(type_unqualified(type_decay(p->ty)), type_float())
                         ? "movss" : "movsd",
-                    xmm_name(PHYS_XMM0 + p->abi_sse_start),
+                    xmm_name(PHYS_XMM0 + p->abi_part_reg[0]),
                     fp_disp(&ctx, p->offset));
             continue;
         }
-        if (p->abi_gpr_start < 0)
-            continue;
         if (lir_home_vreg(lf, p->offset) != LIR_NO_VREG)
             continue;
-        if (abi_type_is_record_pass(type_decay(p->ty)))
+        if (is_record)
             emit_record_param_spill(&ctx, td, p);
         else
-            emit_arg_reg_store(&ctx, td->arg_regs[p->abi_gpr_start],
+            emit_arg_reg_store(&ctx, td->arg_regs[p->abi_part_reg[0]],
                                type_decay(p->ty), p->offset);
     }
 

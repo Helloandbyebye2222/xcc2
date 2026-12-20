@@ -248,8 +248,9 @@ static void instr_use_def(Instr *ins, int i, const TargetDesc *td, Liveness *lv,
     case LIR_CALL:
         if (ins->call_indirect)
             add_use(uses, nu, ins->call_reg);
-        for (int a = 0; a < ins->nargs; a++)
-            operand_vreg_uses(ins->call_args[a], uses, nu);
+        /* Argument operands are not collected here: a call can carry any
+         * number of stack-passed slots, so the per-instruction callers walk
+         * call_args themselves instead of using the fixed-size uses[]. */
         /* Arguments and an indirect callee are read at i.  The call clobbers
            caller-saved registers immediately afterward, at i + 1. */
         block_caller_saved(lv, td, i + 1);

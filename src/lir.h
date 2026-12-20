@@ -162,6 +162,11 @@ struct Instr {
     int call_nsse;
     Operand *call_args;
     LirType *call_arg_types;
+    /* Optional, indexed like call_args.  A nonzero entry for a stack argument
+     * forces it to start on a 16-byte boundary of the outgoing area: the first
+     * chunk of a record whose alignment is 16 (psABI 3.2.3).  NULL means no
+     * such arguments.  Only lir.c and lower.c read or write it. */
+    const unsigned char *call_arg_align16;
     LirType call_ret_type;
     int aux; /* LOAD/STORE: byte width; POW2 ops: log2(divisor) */
     int is_volatile; /* observable LOAD/STORE/MEMCPY access */

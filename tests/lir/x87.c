@@ -378,6 +378,42 @@ static int emit_abi_call(FILE *out)
     return 1;
 }
 
+/* Stack slot layout with the 16-byte record-head flag: offsets, the gap
+ * after an odd number of 8-byte slots, and the total outgoing size. */
+static int check_call_align16_layout(void)
+{
+    Operand args[5] = { 0 };
+    LirType types[5] = {
+        LIR_TYPE_I64, LIR_TYPE_I64, LIR_TYPE_I64, LIR_TYPE_I64, LIR_TYPE_I64,
+    };
+    /* one 8-byte slot, then a 16-aligned 2-chunk record, then a 1-chunk
+     * unflagged slot; a flagged head after an even count adds no padding */
+    const unsigned char flags[5] = { 0, 1, 0, 0, 0 };
+    Instr ins = {
+        .op = LIR_CALL, .nargs = 5, .call_nreg = 0,
+        .call_args = args, .call_arg_types = types,
+        .call_arg_align16 = flags,
+    };
+    const unsigned char flags2[5] = { 1, 0, 0, 1, 0 };
+
+    if (lir_call_stack_offset(&ins, 0) != 0 ||
+        lir_call_stack_offset(&ins, 1) != 16 ||
+        lir_call_stack_offset(&ins, 2) != 24 ||
+        lir_call_stack_offset(&ins, 3) != 32 ||
+        lir_call_stack_offset(&ins, 4) != 40 ||
+        lir_call_stack_size(&ins) != 48)
+        return 0;
+    ins.call_arg_align16 = flags2;
+    if (lir_call_stack_offset(&ins, 0) != 0 ||
+        lir_call_stack_offset(&ins, 2) != 16 ||
+        lir_call_stack_offset(&ins, 3) != 32 ||
+        lir_call_stack_offset(&ins, 4) != 40)
+        return 0;
+    ins.call_arg_align16 = NULL;
+    return lir_call_stack_offset(&ins, 4) == 32 &&
+           lir_call_stack_size(&ins) == 40;
+}
+
 static int emit_abi_return(FILE *out)
 {
     LirFn *lf = lir_fn_new("x87_abi_return");
@@ -500,6 +536,7 @@ void test_x87_runtime(void)
     CHECK(emit_compare(out, "x87_ne_nan", CC_NE,
                        double_from_bits(UINT64_C(0x7ff8000000000000)), 1.0));
     CHECK(emit_memory_roundtrip(out));
+    CHECK(check_call_align16_layout());
     CHECK(emit_abi_call(out));
     CHECK(emit_abi_return(out));
     CHECK(emit_integer_roundtrip(out, "x87_si32_roundtrip",

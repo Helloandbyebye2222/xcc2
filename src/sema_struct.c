@@ -6,56 +6,72 @@
 #include "diag.h"
 #include "arena.h"
 #include "intconst.h"
+#include "pool.h"
+#include "symtab.h"
 
 #include <limits.h>
 #include <string.h>
 
-#define MAX_STRUCT_TAGS 256
-#define MAX_STRUCT_SCOPES 256
-#define MAX_STRUCT_MEMBERS 127
-#define MAX_STRUCT_NESTING 6
+/* C89 5.2.4.1 only guarantees this many members in one struct or union.
+ * Larger ones compile, with a warning for code that must stay portable. */
+#define STRUCT_MEMBERS_PORTABLE 127
 
 typedef struct {
     char *tag;
     Type *ty;
     SourceLoc loc;
     int is_union;   /* struct and union share one tag namespace (C89 3.1.2.3) */
+    size_t index;   /* position in `tags`; scope starts are such positions */
 } StructTagEntry;
 
-static StructTagEntry tags[MAX_STRUCT_TAGS];
-static int scope_starts[MAX_STRUCT_SCOPES];
-static int ntags;
-static int nscopes;
+/* Tag entries live in a pool (stable addresses, no size cap); `index` finds
+ * the newest entry of a name in O(1). `scopes` holds the entry count at each
+ * open scope's start. */
+static Pool tags;
+static Pool scopes;
+static SymTab tag_index;
+static int tables_ready;
+
+static void struct_tables_init(void)
+{
+    pool_init(&tags, sizeof(StructTagEntry));
+    pool_init(&scopes, sizeof(size_t));
+    symtab_init(&tag_index);
+    tables_ready = 1;
+}
 
 void struct_tag_reset(void)
 {
-    ntags = 0;
-    nscopes = 0;
+    struct_tables_init();
 }
 
 void struct_tag_enter_scope(void)
 {
-    if (nscopes >= MAX_STRUCT_SCOPES) {
-        diag_error("too many nested struct tag scopes");
-        return;
-    }
-    scope_starts[nscopes++] = ntags;
+    if (!tables_ready)
+        struct_tables_init();
+    *(size_t *)pool_push(&scopes) = pool_count(&tags);
 }
 
 void struct_tag_leave_scope(void)
 {
-    if (nscopes <= 0)
+    size_t start;
+
+    if (!tables_ready || pool_count(&scopes) == 0)
         return;
-    ntags = scope_starts[--nscopes];
+    start = *(size_t *)pool_at(&scopes, pool_count(&scopes) - 1);
+    pool_truncate(&scopes, pool_count(&scopes) - 1);
+    symtab_pop_to(&tag_index, start);
+    pool_truncate(&tags, start);
 }
 
 Type *struct_tag_lookup(const char *tag)
 {
-    for (int i = ntags - 1; i >= 0; i--) {
-        if (strcmp(tags[i].tag, tag) == 0)
-            return tags[i].ty;
-    }
-    return NULL;
+    StructTagEntry *e;
+
+    if (!tables_ready)
+        return NULL;
+    e = symtab_lookup(&tag_index, tag);
+    return e ? e->ty : NULL;
 }
 
 static Type *struct_type_new(char *tag, int is_union)
@@ -71,15 +87,17 @@ static Type *struct_type_new(char *tag, int is_union)
 
 static void struct_tag_register(char *tag, Type *ty, int is_union, SourceLoc loc)
 {
-    if (ntags >= MAX_STRUCT_TAGS) {
-        diag_error_at(loc, "too many struct tags");
-        return;
-    }
-    tags[ntags].tag = tag;
-    tags[ntags].ty = ty;
-    tags[ntags].loc = loc;
-    tags[ntags].is_union = is_union;
-    ntags++;
+    StructTagEntry *e;
+
+    if (!tables_ready)
+        struct_tables_init();
+    e = pool_push(&tags);
+    e->tag = tag;
+    e->ty = ty;
+    e->loc = loc;
+    e->is_union = is_union;
+    e->index = pool_count(&tags) - 1;
+    symtab_bind(&tag_index, tag, e);
 }
 
 /* Return the existing entry for `tag`, or NULL. Reports a kind mismatch
@@ -88,26 +106,30 @@ static StructTagEntry *struct_tag_entry(const char *tag, int is_union,
                                         SourceLoc loc, int current_scope_only,
                                         int *mismatch)
 {
-    int first = current_scope_only && nscopes > 0
-              ? scope_starts[nscopes - 1] : 0;
+    StructTagEntry *e;
+    size_t first = 0;
 
     if (mismatch)
         *mismatch = 0;
-    for (int i = ntags - 1; i >= first; i--) {
-        if (strcmp(tags[i].tag, tag) != 0)
-            continue;
-        if (tags[i].is_union != is_union) {
-            diag_error_at(loc,
-                          "use of '%s' with tag type that does not match "
-                          "previous declaration", tag);
-            diag_note_at(tags[i].loc, "previous declaration of '%s' is here",
-                         tag);
-            if (mismatch)
-                *mismatch = 1;
-        }
-        return &tags[i];
+    if (!tables_ready)
+        return NULL;
+    if (current_scope_only && pool_count(&scopes) > 0)
+        first = *(size_t *)pool_at(&scopes, pool_count(&scopes) - 1);
+
+    /* The newest entry of this name is the only candidate: anything in the
+     * current scope is newer than everything outside it. */
+    e = symtab_lookup(&tag_index, tag);
+    if (!e || e->index < first)
+        return NULL;
+    if (e->is_union != is_union) {
+        diag_error_at(loc,
+                      "use of '%s' with tag type that does not match "
+                      "previous declaration", tag);
+        diag_note_at(e->loc, "previous declaration of '%s' is here", tag);
+        if (mismatch)
+            *mismatch = 1;
     }
-    return NULL;
+    return e;
 }
 
 static int struct_ice_lookup(const char *name, long *out, Type **out_ty,
@@ -160,67 +182,16 @@ static int member_type_ok(Type *ty, SourceLoc loc)
     return 1;
 }
 
-static int struct_nest_depth(Type *ty)
-{
-    int max = 0;
-
-    if (!type_is_record(ty) || !type_struct_is_complete(ty))
-        return 0;
-    ty = type_unqualified(ty);
-
-    for (int i = 0; i < ty->nmembers; i++) {
-        Type *mty = ty->members[i].ty;
-        int d = 0;
-
-        if (type_is_record(mty))
-            d = 1 + struct_nest_depth(mty);
-        else if (type_is_array(mty)) {
-            Type *elem = type_array_elem(mty);
-
-            if (elem && type_is_record(elem))
-                d = 1 + struct_nest_depth(elem);
-        }
-        if (d > max)
-            max = d;
-    }
-    return max;
-}
-
-static int check_struct_translation_limits(Type *ty, SourceLoc loc)
-{
-    if (ty->nmembers > MAX_STRUCT_MEMBERS) {
-        diag_error_at(loc,
-                      "struct exceeds translation limit of %d members",
-                      MAX_STRUCT_MEMBERS);
-        return 0;
-    }
-    if (struct_nest_depth(ty) > MAX_STRUCT_NESTING) {
-        diag_error_at(loc,
-                      "struct nesting exceeds translation limit of %d levels",
-                      MAX_STRUCT_NESTING);
-        return 0;
-    }
-    return 1;
-}
-
-static void member_append(Member **members, int *nmembers, Member *m)
-{
-    Member *arr;
-    int n = *nmembers;
-
-    arr = arena_alloc((size_t)(n + 1) * sizeof(*arr));
-    if (n > 0)
-        memcpy(arr, *members, (size_t)n * sizeof(*arr));
-    arr[n] = *m;
-    *members = arr;
-    (*nmembers)++;
-}
-
 static Member *fields_to_members(StructField *fields, int *out_n, SourceLoc loc)
 {
-    Member *members = NULL;
+    Member *members;
     int nmembers = 0;
+    size_t nfields = 0;
     StructField *f;
+
+    for (f = fields; f; f = f->next)
+        nfields++;
+    members = nfields ? arena_alloc(nfields * sizeof(*members)) : NULL;
 
     for (f = fields; f; f = f->next) {
         char *name = f->decl ? declarator_name(f->decl) : NULL;
@@ -266,7 +237,7 @@ static Member *fields_to_members(StructField *fields, int *out_n, SourceLoc loc)
         m.is_bitfield = f->decl && f->decl->bit_width_expr != NULL;
         m.bit_width = (int)width;
         m.bit_offset = 0;
-        member_append(&members, &nmembers, &m);
+        members[nmembers++] = m;
     }
 
     if (out_n)
@@ -336,9 +307,11 @@ static Type *record_tag_define(char *tag, StructField *fields, int is_union,
     if (ty && type_struct_is_complete(ty)) {
         if (!members_compatible(ty->members, ty->nmembers, members, nmembers)) {
             SourceLoc prev = loc;
-            for (int j = 0; j < ntags; j++) {
-                if (tags[j].ty == ty) {
-                    prev = tags[j].loc;
+            for (size_t j = 0; j < pool_count(&tags); j++) {
+                StructTagEntry *te = pool_at(&tags, j);
+
+                if (te->ty == ty) {
+                    prev = te->loc;
                     break;
                 }
             }
@@ -358,8 +331,10 @@ static Type *record_tag_define(char *tag, StructField *fields, int is_union,
     ty->nmembers = nmembers;
     ty->is_complete = 1;
     type_struct_layout(ty);
-    if (!check_struct_translation_limits(ty, loc))
-        ty->is_complete = 0;
+    if (nmembers > STRUCT_MEMBERS_PORTABLE)
+        diag_warn(W_LARGE_STRUCT, loc,
+                  "%s has %d members; the C standard only guarantees %d",
+                  kw, nmembers, STRUCT_MEMBERS_PORTABLE);
     return ty;
 }
 

@@ -6,11 +6,10 @@
  * "is this identifier a type?" query. */
 #include "sema_typedef.h"
 #include "diag.h"
+#include "pool.h"
+#include "symtab.h"
 
 #include <string.h>
-
-#define MAX_TYPEDEFS 1024
-#define MAX_TYPEDEF_SCOPES 256
 
 typedef struct {
     char *name;
@@ -19,70 +18,93 @@ typedef struct {
     int depth;
 } TypedefEntry;
 
-static TypedefEntry entries[MAX_TYPEDEFS];
-static int scope_starts[MAX_TYPEDEF_SCOPES];
-static int nentries;
+/* Entries (typedef names and ordinary identifiers that hide them) live in a
+ * pool; `index` maps a name to its newest entry. Scopes record the entry
+ * count at their start. Entries are bound one-to-one with symtab bindings, so
+ * that count doubles as the symtab mark. */
+static Pool entries;
+static Pool scope_starts;
+static SymTab name_index;
 static int cur_depth;
+static int tables_ready;
+
+static void typedef_tables_init(void)
+{
+    pool_init(&entries, sizeof(TypedefEntry));
+    pool_init(&scope_starts, sizeof(size_t));
+    symtab_init(&name_index);
+    tables_ready = 1;
+}
 
 void typedef_reset(void)
 {
-    nentries = 0;
+    typedef_tables_init();
     cur_depth = 0;
 }
 
 void typedef_enter_scope(void)
 {
-    if (cur_depth >= MAX_TYPEDEF_SCOPES) {
-        diag_error("too many nested typedef scopes");
-        return;
-    }
-    scope_starts[cur_depth] = nentries;
+    if (!tables_ready)
+        typedef_tables_init();
+    *(size_t *)pool_push(&scope_starts) = pool_count(&entries);
     cur_depth++;
 }
 
 void typedef_leave_scope(void)
 {
+    size_t start;
+
     if (cur_depth <= 0)
         return;
     cur_depth--;
-    nentries = scope_starts[cur_depth];
+    start = *(size_t *)pool_at(&scope_starts, pool_count(&scope_starts) - 1);
+    pool_truncate(&scope_starts, pool_count(&scope_starts) - 1);
+    symtab_pop_to(&name_index, start);
+    pool_truncate(&entries, start);
+}
+
+/* The newest entry of `name` is also the innermost one, because scopes nest. */
+static TypedefEntry *typedef_entry(const char *name)
+{
+    return tables_ready ? symtab_lookup(&name_index, name) : NULL;
 }
 
 int typedef_declared_here(const char *name)
 {
-    for (int i = nentries - 1; i >= 0; i--) {
-        if (entries[i].depth != cur_depth)
-            continue;
-        if (strcmp(entries[i].name, name) == 0)
-            return 1;
-    }
-    return 0;
+    TypedefEntry *e = typedef_entry(name);
+
+    return e && e->depth == cur_depth;
 }
 
 int typedef_lookup_loc_here(const char *name, SourceLoc *out_loc)
 {
-    for (int i = nentries - 1; i >= 0; i--) {
-        if (entries[i].depth != cur_depth)
-            continue;
-        if (strcmp(entries[i].name, name) == 0) {
-            *out_loc = entries[i].loc;
-            return 1;
-        }
-    }
-    return 0;
+    TypedefEntry *e = typedef_entry(name);
+
+    if (!e || e->depth != cur_depth)
+        return 0;
+    *out_loc = e->loc;
+    return 1;
 }
 
 Type *typedef_lookup(const char *name)
 {
-    for (int d = cur_depth; d >= 0; d--) {
-        for (int i = nentries - 1; i >= 0; i--) {
-            if (entries[i].depth != d)
-                continue;
-            if (strcmp(entries[i].name, name) == 0)
-                return entries[i].ty;
-        }
-    }
-    return NULL;
+    TypedefEntry *e = typedef_entry(name);
+
+    return e ? e->ty : NULL;
+}
+
+static void typedef_push(char *name, Type *ty, SourceLoc loc)
+{
+    TypedefEntry *e;
+
+    if (!tables_ready)
+        typedef_tables_init();
+    e = pool_push(&entries);
+    e->name = name;
+    e->ty = ty;
+    e->loc = loc;
+    e->depth = cur_depth;
+    symtab_bind(&name_index, name, e);
 }
 
 void typedef_bind(char *name, Type *ty, SourceLoc loc)
@@ -98,32 +120,14 @@ void typedef_bind(char *name, Type *ty, SourceLoc loc)
         return;
     }
 
-    if (nentries >= MAX_TYPEDEFS) {
-        diag_error_at(loc, "too many typedef names");
-        return;
-    }
-
-    entries[nentries].name = name;
-    entries[nentries].ty = ty;
-    entries[nentries].loc = loc;
-    entries[nentries].depth = cur_depth;
-    nentries++;
+    typedef_push(name, ty, loc);
 }
 
 void typedef_hide_name(char *name, SourceLoc loc)
 {
     if (!name)
         return;
-    if (nentries >= MAX_TYPEDEFS) {
-        diag_error_at(loc, "too many ordinary identifiers in typedef scopes");
-        return;
-    }
-
-    entries[nentries].name = name;
-    entries[nentries].ty = NULL;
-    entries[nentries].loc = loc;
-    entries[nentries].depth = cur_depth;
-    nentries++;
+    typedef_push(name, NULL, loc);
 }
 
 Type *typedef_resolve_spec(Type *spec, SourceLoc loc)

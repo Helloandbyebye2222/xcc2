@@ -3,7 +3,7 @@
 # Check optimizer transformations that runtime acceptance tests cannot observe.
 set -u
 
-XCC=${1:-./xcc}
+XCC=${1:-${XCC:-./xcc}}
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 

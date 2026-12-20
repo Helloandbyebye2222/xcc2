@@ -23,13 +23,20 @@ typedef struct {
     FuncSym *entity;
     int address_taken;
     int is_register;
+    int index;          /* position in the function's binding list */
 } ScopeBinding;
 
 /* Per-function lexical environment: a stack of nested scopes holding
  * automatic/static objects and linked object/function bindings. Stack frame
  * offsets remain meaningful only for automatic objects. */
 
-/* Begin a fresh function frame (clears all scopes, locals, and offsets). */
+/* Start a translation unit: forget every table and its memory. The arena may
+ * have been released since the previous unit, so nothing is reused. */
+void scope_init_translation_unit(void);
+
+/* Begin a fresh function frame (clears all scopes, locals, and offsets). The
+ * tables keep their memory, so per-function setup is O(1) in the number of
+ * functions already compiled. */
 void scope_reset(void);
 
 void enter_scope(void);

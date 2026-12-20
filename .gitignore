@@ -1,8 +1,10 @@
 # build output (includes generated bison/flex sources)
 /build/
+/build-san/
 
 # the compiler binary
 /xcc
+/xcc-san
 
 # fetched third-party integration sources and outputs
 /repos/jsmn/
@@ -10,6 +12,7 @@
 /repos/zlib/
 /repos/lua/
 /repos/build/
+/build-san/
 
 # editor / OS noise
 *.o

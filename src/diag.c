@@ -63,6 +63,12 @@ static WarnOpt warn_opts[W_COUNT] = {
     [W_PRAGMAS] = {
         "pragmas", 1, 1, 0, 0, 0,
     },
+    [W_ABI_COMPAT] = {
+        "abi-compat", 1, 1, 0, 0, 0,
+    },
+    [W_LARGE_STRUCT] = {
+        "large-struct", 1, 1, 0, 0, 0,
+    },
 };
 
 static void diag_init_colors(void)

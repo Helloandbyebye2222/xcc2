@@ -34,6 +34,11 @@ void test_add_local(LirFn *fn, int offset, int size, int promotable,
     "expected %s == %s, got %ld and %ld", #a, #b, _a, _b); return; } \
     } while (0)
 
+void test_pool_stable_addresses(void);
+void test_pool_truncate_reuse(void);
+void test_symtab_shadowing(void);
+void test_symtab_nested_scopes(void);
+void test_symtab_many_names(void);
 void test_ivset_random(void);
 void test_ivset_closed_ends(void);
 void test_algebraic_identities(void);

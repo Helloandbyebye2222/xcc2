@@ -126,7 +126,8 @@ Requirements:
 - Do not request a type that would have been promoted when passed through
   `...`: xcc rejects integer types narrower than `int` and rejects `float`.
 - Structs and unions may be used if xcc supports passing them by value for the
-  current ABI subset. A struct or union containing floating members is rejected.
+  current ABI subset. A record containing `long double` members is read from
+  the overflow area, 16-byte aligned, like the scalar.
 
 Examples:
 
@@ -160,6 +161,11 @@ int take_pair(int tag, ...)
 
 Notes:
 
+- A record is classified per eightbyte (psABI 3.2.3). `va_arg` takes it from
+  the register save area only if both the GPR and the XMM slots it needs are
+  still free (`gp_offset`/`fp_offset` advance together, 8 and 16 bytes per
+  slot); otherwise the whole record is read from the overflow area and neither
+  offset changes. Records over 16 bytes always use the overflow area.
 - `double` variadic arguments use the floating-point register save area until
   those slots are exhausted, then the overflow stack area.
 - `long double` variadic arguments are read from the overflow stack area with

@@ -26,6 +26,7 @@
 #include "lower.h"
 #include "lir.h"
 #include "lir_cfg.h"
+#include "abi_sysv_amd64.h"
 #include "lir_opt.h"
 #include "liveness.h"
 #include "regalloc.h"
@@ -59,6 +60,8 @@ static void usage(FILE *f)
         "  --xcc-dump-lir-alloc  dump LIR liveness and allocation (debug)\n"
         "  --xcc-verify-lir  verify internal LIR (default)\n"
         "  --xcc-no-verify-lir  disable internal LIR verification\n"
+        "  -fabi-compat=mode  ABI quirk compatibility: current (default) or\n"
+        "              gcc-4.3 (accepted; no behavior change yet)\n"
         "  -W<name>    enable warning (see --help-warnings)\n"
         "  -Wno-<name> disable warning\n"
         "  -Wall       enable warnings that default to off\n"
@@ -350,6 +353,15 @@ int main(int argc, char **argv)
                 diag_error("malformed warning option '%s'", argv[i]);
             if (r != 0)
                 return 1;
+        } else if (strncmp(argv[i], "-fabi-compat=", 13) == 0) {
+            AbiCompat mode;
+
+            if (!abi_compat_parse(argv[i] + 13, &mode)) {
+                diag_error("unknown ABI compatibility mode '%s' "
+                           "(expected current or gcc-4.3)", argv[i] + 13);
+                return 1;
+            }
+            abi_compat_set(mode);
         } else if (strcmp(argv[i], "-o") == 0) {
             if (i + 1 >= argc) {
                 diag_error("-o requires an argument");

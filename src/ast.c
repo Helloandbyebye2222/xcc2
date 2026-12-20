@@ -742,10 +742,10 @@ TypedefDecl *typedef_decl_append(TypedefDecl *list, Type *spec, Declarator *decl
     if (!list)
         return td;
 
-    TypedefDecl *tail = list;
-    while (tail->next)
-        tail = tail->next;
+    /* The head remembers the tail; each node is appended alone. */
+    TypedefDecl *tail = list->tail ? list->tail : list;
     tail->next = td;
+    list->tail = td;
     return list;
 }
 
@@ -756,14 +756,17 @@ StructField *struct_field_append(StructField *list, Type *spec, Declarator *decl
     f->spec = spec;
     f->decl = decl;
     f->loc = loc;
+    f->last = f;
+    return struct_field_concat(list, f);
+}
 
+/* The head caches the final field, so building an N-field list is linear. */
+StructField *struct_field_concat(StructField *list, StructField *tail)
+{
     if (!list)
-        return f;
-
-    StructField *tail = list;
-    while (tail->next)
-        tail = tail->next;
-    tail->next = f;
+        return tail;
+    list->last->next = tail;
+    list->last = tail->last;
     return list;
 }
 
@@ -783,40 +786,30 @@ Enumerator *enumerator_new(char *name, Node *value, SourceLoc loc)
     e->value = value;
     e->loc = loc;
     e->next = NULL;
+    e->last = e;
     return e;
 }
 
+/* The head caches the tail so building an N-enumerator list is linear. */
 Enumerator *enumerator_append(Enumerator *list, Enumerator *e)
 {
-    Enumerator *tail;
-
     if (!list)
         return e;
-    tail = list;
-    while (tail->next)
-        tail = tail->next;
-    tail->next = e;
+    list->last->next = e;
+    list->last = e->last;
     return list;
-}
-
-static void member_append(Member **members, int *nmembers, Member *src)
-{
-    Member *m;
-    int n = *nmembers;
-
-    m = arena_alloc((size_t)(n + 1) * sizeof(*m));
-    if (n > 0)
-        memcpy(m, *members, (size_t)n * sizeof(*m));
-    m[n] = *src;
-    *members = m;
-    (*nmembers)++;
 }
 
 Member *struct_fields_to_members(StructField *fields, int *out_n, SourceLoc loc)
 {
-    Member *members = NULL;
+    Member *members;
     int nmembers = 0;
+    size_t nfields = 0;
     StructField *f;
+
+    for (f = fields; f; f = f->next)
+        nfields++;
+    members = nfields ? arena_alloc(nfields * sizeof(*members)) : NULL;
 
     for (f = fields; f; f = f->next) {
         char *name = f->decl ? declarator_name(f->decl) : NULL;
@@ -837,7 +830,7 @@ Member *struct_fields_to_members(StructField *fields, int *out_n, SourceLoc loc)
         m.name = name;
         m.ty = mty;
         m.is_bitfield = f->decl && f->decl->bit_width_expr != NULL;
-        member_append(&members, &nmembers, &m);
+        members[nmembers++] = m;
     }
 
     if (out_n)
@@ -1025,23 +1018,34 @@ ExternalDecl *external_declaration(Type *spec, Declarator *decl,
     return external;
 }
 
+/* Append `external` (possibly a short chain) and link consecutive functions
+ * through Function.next. The head caches the list tail and the last function
+ * seen, so building a list of N declarations is linear, not quadratic. */
 ExternalDecl *external_append(ExternalDecl *list, ExternalDecl *external)
 {
+    ExternalDecl *n;
+
     if (!list)
         return external;
 
-    ExternalDecl *tail = list;
-    Function *last_function = NULL;
-    while (tail->next) {
-        if (tail->kind == EXT_FUNCTION)
-            last_function = tail->function;
-        tail = tail->next;
+    if (!list->tail_cached) {
+        list->tail = list;
+        list->last_function = NULL;
+        for (n = list; n; n = n->next) {
+            if (n->kind == EXT_FUNCTION)
+                list->last_function = n->function;
+            list->tail = n;
+        }
+        list->tail_cached = 1;
     }
-    if (tail->kind == EXT_FUNCTION)
-        last_function = tail->function;
-    tail->next = external;
-    if (last_function && external->kind == EXT_FUNCTION)
-        last_function->next = external->function;
+    list->tail->next = external;
+    if (list->last_function && external->kind == EXT_FUNCTION)
+        list->last_function->next = external->function;
+    for (n = external; n; n = n->next) {
+        if (n->kind == EXT_FUNCTION)
+            list->last_function = n->function;
+        list->tail = n;
+    }
     return list;
 }
 

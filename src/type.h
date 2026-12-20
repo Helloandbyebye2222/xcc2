@@ -81,6 +81,10 @@ struct Type {
     int is_complete;   /* TY_STRUCT: 1 when body has been defined        */
     Member *members;   /* TY_STRUCT: member array (arena-owned)          */
     int nmembers;      /* TY_STRUCT: member count                        */
+    int *member_hash;  /* TY_STRUCT: lazy name index, see type_struct_member */
+    int member_hash_cap;
+    Member *member_hash_of; /* members array the index was built for     */
+    int member_hash_n;
 
     unsigned qualifiers; /* TY_QUALIFIED: TypeQualifier bit set          */
 };

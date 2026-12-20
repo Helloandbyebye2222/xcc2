@@ -466,13 +466,7 @@ enum_tag:
 enumerator_list:
     enumerator
   | enumerator_list ',' enumerator
-        {
-            Enumerator *tail = $1;
-            while (tail->next)
-                tail = tail->next;
-            tail->next = $3;
-            $$ = $1;
-        }
+        { $$ = enumerator_append($1, $3); }
   ;
 
 enumerator:
@@ -492,13 +486,7 @@ struct_tag:
 struct_declaration_list:
     struct_declaration
   | struct_declaration_list struct_declaration
-        {
-            StructField *tail = $1;
-            while (tail->next)
-                tail = tail->next;
-            tail->next = $2;
-            $$ = $1;
-        }
+        { $$ = struct_field_concat($1, $2); }
   ;
 
 struct_declaration:
@@ -516,13 +504,7 @@ struct_declarator_list:
     struct_decl_item
         { $$ = $1; }
   | struct_declarator_list ',' struct_decl_item
-        {
-            StructField *tail = $1;
-            while (tail->next)
-                tail = tail->next;
-            tail->next = $3;
-            $$ = $1;
-        }
+        { $$ = struct_field_concat($1, $3); }
   ;
 
 struct_decl_item:

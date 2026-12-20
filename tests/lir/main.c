@@ -6,6 +6,9 @@
 int main(void)
 {
     LirTestCase cases[] = {
+        {"pool-stable-addresses",test_pool_stable_addresses}, {"pool-truncate-reuse",test_pool_truncate_reuse},
+        {"symtab-shadowing",test_symtab_shadowing}, {"symtab-nested-scopes",test_symtab_nested_scopes},
+        {"symtab-many-names",test_symtab_many_names},
         {"ivset-random",test_ivset_random}, {"ivset-closed-ends",test_ivset_closed_ends},
         {"algebraic-identities",test_algebraic_identities}, {"algebraic-annihilators",test_algebraic_annihilators},
         {"algebraic-safety",test_algebraic_safety}, {"strength-mul-pow2",test_strength_mul_pow2},

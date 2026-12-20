@@ -5,11 +5,10 @@
 #include "diag.h"
 #include "arena.h"
 #include "intconst.h"
+#include "pool.h"
+#include "symtab.h"
 
 #include <string.h>
-
-#define MAX_ENUM_TAGS 256
-#define MAX_ENUM_CONSTS 4096
 
 typedef struct {
     char *tag;
@@ -23,37 +22,50 @@ typedef struct {
     SourceLoc loc;
 } EnumConstEntry;
 
-static EnumTagEntry tags[MAX_ENUM_TAGS];
-static int ntags;
+/* Enum tags and enumerators are file-wide here (no per-scope pops), so each
+ * is a pool of records plus a name index and nothing is ever unbound. */
+static Pool tags;
+static Pool consts;
+static SymTab tag_index;
+static SymTab const_index;
+static int tables_ready;
 
-static EnumConstEntry consts[MAX_ENUM_CONSTS];
-static int nconsts;
+static void enum_tables_init(void)
+{
+    pool_init(&tags, sizeof(EnumTagEntry));
+    pool_init(&consts, sizeof(EnumConstEntry));
+    symtab_init(&tag_index);
+    symtab_init(&const_index);
+    tables_ready = 1;
+}
 
 void enum_reset(void)
 {
-    ntags = 0;
-    nconsts = 0;
+    enum_tables_init();
 }
 
 static Type *enum_tag_lookup(const char *tag)
 {
-    for (int i = 0; i < ntags; i++) {
-        if (strcmp(tags[i].tag, tag) == 0)
-            return tags[i].ty;
-    }
-    return NULL;
+    EnumTagEntry *e;
+
+    if (!tables_ready)
+        return NULL;
+    e = symtab_lookup(&tag_index, tag);
+    return e ? e->ty : NULL;
 }
 
 int enum_const_lookup(const char *name, long *out_value)
 {
-    for (int i = 0; i < nconsts; i++) {
-        if (strcmp(consts[i].name, name) == 0) {
-            if (out_value)
-                *out_value = consts[i].value;
-            return 1;
-        }
-    }
-    return 0;
+    EnumConstEntry *e;
+
+    if (!tables_ready)
+        return 0;
+    e = symtab_lookup(&const_index, name);
+    if (!e)
+        return 0;
+    if (out_value)
+        *out_value = e->value;
+    return 1;
 }
 
 static int enum_ice_lookup(const char *name, long *out, Type **out_ty,
@@ -77,36 +89,37 @@ static int enum_ice_eval(Node *n, long *out)
 
 static void enum_const_register(char *name, long value, SourceLoc loc)
 {
+    EnumConstEntry *e;
+
     if (enum_const_lookup(name, NULL)) {
         diag_error_at(loc, "redefinition of enumerator '%s'", name);
         return;
     }
-    if (nconsts >= MAX_ENUM_CONSTS) {
-        diag_error_at(loc, "too many enumerator constants");
-        return;
-    }
-    consts[nconsts].name = name;
-    consts[nconsts].value = value;
-    consts[nconsts].loc = loc;
-    nconsts++;
+    if (!tables_ready)
+        enum_tables_init();
+    e = pool_push(&consts);
+    e->name = name;
+    e->value = value;
+    e->loc = loc;
+    symtab_bind(&const_index, name, e);
 }
 
 Type *enum_tag_forward(char *tag, SourceLoc loc)
 {
     Type *ty = enum_tag_lookup(tag);
+    EnumTagEntry *te;
 
     if (ty)
         return ty;
 
     ty = type_enum(tag);
-    if (ntags >= MAX_ENUM_TAGS) {
-        diag_error_at(loc, "too many enum tags");
-        return ty;
-    }
-    tags[ntags].tag = tag;
-    tags[ntags].ty = ty;
-    tags[ntags].loc = loc;
-    ntags++;
+    if (!tables_ready)
+        enum_tables_init();
+    te = pool_push(&tags);
+    te->tag = tag;
+    te->ty = ty;
+    te->loc = loc;
+    symtab_bind(&tag_index, tag, te);
     return ty;
 }
 

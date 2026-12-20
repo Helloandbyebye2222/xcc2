@@ -3,7 +3,7 @@
 # Source-level preprocessing acceptance tests.
 set -u
 
-XCC=./xcc
+XCC=${XCC:-./xcc}
 DIR=tests/cpp
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT

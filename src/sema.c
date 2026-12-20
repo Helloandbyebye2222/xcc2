@@ -834,22 +834,6 @@ static void sema_brace_init(Node *decl)
     check_flat_init_type(decl->ty, &flat->body, decl->loc, decl);
 }
 
-static int type_record_contains_floating(Type *ty)
-{
-    ty = type_unqualified(ty);
-    if (type_is_floating(ty))
-        return 1;
-    if (type_is_array(ty))
-        return type_record_contains_floating(type_array_elem(ty));
-    if (!type_is_record(ty) || !type_struct_is_complete(ty))
-        return 0;
-    for (int i = 0; i < ty->nmembers; i++) {
-        if (type_record_contains_floating(ty->members[i].ty))
-            return 1;
-    }
-    return 0;
-}
-
 static void sema_finish_function_types(Function *fn)
 {
     fn->ret_ty = typedef_resolve_type(fn->ret_ty, fn->loc);
@@ -858,10 +842,6 @@ static void sema_finish_function_types(Function *fn)
         diag_error_at(fn->loc,
                       "return type '%s' is incomplete",
                       type_name(fn->ret_ty));
-    else if (type_is_record(fn->ret_ty) &&
-             type_record_contains_floating(fn->ret_ty))
-        diag_error_at(fn->loc,
-                      "returning a struct or union containing floating members is not supported");
 
     for (Param *p = fn->params; p; p = p->next) {
         Type *declared_ty;
@@ -890,10 +870,6 @@ static void sema_finish_function_types(Function *fn)
             diag_error_at(fn->loc,
                           "parameter type '%s' is incomplete",
                           type_name(declared_ty));
-        } else if (type_is_record(declared_ty) &&
-                   type_record_contains_floating(declared_ty)) {
-            diag_error_at(fn->loc,
-                          "passing a struct or union containing floating members by value is not supported");
         }
 
         for (Param *prev = fn->params; prev != p; prev = prev->next) {
@@ -1214,9 +1190,18 @@ static void resolve_expr_inner(Node *n, ExprCtx ctx)
                     diag_error_at(n->loc,
                                   "type '%s' is promoted when passed through '...'",
                                   type_name(ty));
-                else if (type_is_record(ty) && type_record_contains_floating(ty))
-                    diag_error_at(n->loc,
-                                  "passing a struct or union containing floating members by value is not supported");
+                else if (type_is_record(ty) && cur_fn) {
+                    AbiRecordPlan rp;
+
+                    /* An SSE eightbyte lives 16 bytes apart from the next
+                     * part in the register save area, so the record is
+                     * reassembled in a per-node frame object (psABI 3.5.7).
+                     * A per-node slot keeps f(va_arg(ap,S), va_arg(ap,S))
+                     * from sharing storage. */
+                    abi_classify_record(ty, &rp);
+                    if (!rp.memory && rp.nsse > 0)
+                        n->offset = scope_alloc_local(ty);
+                }
                 n->ty = ty;
             }
             return;
@@ -1303,10 +1288,6 @@ static void resolve_expr_inner(Node *n, ExprCtx ctx)
                         Type *promoted = type_same(type_unqualified(a->ty),
                                                    type_float())
                             ? type_double() : type_int_promote(a->ty);
-                        if (type_is_record(a->ty) &&
-                            type_record_contains_floating(a->ty))
-                            diag_error_at(a->loc,
-                                          "passing a struct or union containing floating members by value is not supported");
                         convert_expr(ap, promoted);
                     } else if (!expr_assignable_to(fty->params[i], a))
                         diag_error_at(a->loc,
@@ -2354,44 +2335,44 @@ static void sema_function(Function *fn)
         Type *pty = type_decay(p->ty);
 
         p->abi_stack_bytes = 0;
-        p->abi_sse_start = -1;
+        p->abi_nparts = 0;
         if (abi_type_is_record_pass(pty)) {
-            AbiArgPlan ap;
+            AbiRecordPlan rp;
 
-            abi_arg_plan(pty, &ap);
-            if (!abi_arg_fits_gprs(&ap, gpr_slot, 6)) {
+            abi_classify_record(pty, &rp);
+            if (!abi_record_fits(&rp, gpr_slot, sse_slot)) {
+                stack_off = (stack_off + abi_stack_arg_align(pty) - 1) &
+                            -abi_stack_arg_align(pty);
                 p->offset = 16 + stack_off;
-                p->abi_gpr_start = -1;
-                p->abi_ngpr = 0;
-                p->abi_stack_bytes = abi_stack_arg_bytes(ap.size);
+                p->abi_stack_bytes = abi_stack_arg_bytes(rp.size);
                 stack_off += p->abi_stack_bytes;
             } else {
                 p->offset = scope_alloc_local(pty);
-                p->abi_gpr_start = gpr_slot;
-                p->abi_ngpr = ap.ngpr;
-                gpr_slot += ap.ngpr;
+                p->abi_nparts = rp.neb;
+                for (int k = 0; k < rp.neb; k++) {
+                    p->abi_part_class[k] = rp.cls[k];
+                    p->abi_part_reg[k] = rp.cls[k] == ABI_CLASS_SSE
+                                         ? sse_slot++ : gpr_slot++;
+                }
             }
         } else if (type_same(type_unqualified(pty), type_long_double())) {
-            stack_off = (stack_off + 15) & -16;
+            stack_off = (stack_off + abi_stack_arg_align(pty) - 1) &
+                            -abi_stack_arg_align(pty);
             p->offset = 16 + stack_off;
-            p->abi_gpr_start = -1;
-            p->abi_ngpr = 0;
             p->abi_stack_bytes = 16;
             stack_off += 16;
         } else if (type_is_floating(pty) && sse_slot < 8) {
             p->offset = scope_alloc_local(pty);
-            p->abi_gpr_start = -1;
-            p->abi_sse_start = sse_slot++;
-            p->abi_ngpr = 0;
+            p->abi_nparts = 1;
+            p->abi_part_class[0] = ABI_CLASS_SSE;
+            p->abi_part_reg[0] = sse_slot++;
         } else if (!type_is_floating(pty) && gpr_slot < 6) {
             p->offset = scope_alloc_local(pty);
-            p->abi_gpr_start = gpr_slot;
-            p->abi_ngpr = 1;
-            gpr_slot++;
+            p->abi_nparts = 1;
+            p->abi_part_class[0] = ABI_CLASS_INTEGER;
+            p->abi_part_reg[0] = gpr_slot++;
         } else {
             p->offset = 16 + stack_off;
-            p->abi_gpr_start = -1;
-            p->abi_ngpr = 0;
             p->abi_stack_bytes = 8;
             stack_off += 8;
         }
@@ -2900,6 +2881,7 @@ GlobalObject *sema_block_static_objects(void)
 void sema(ExternalDecl *prog)
 {
     functab_reset();
+    scope_init_translation_unit();
     typedef_reset();
     block_static_objects = NULL;
     block_static_tail = NULL;

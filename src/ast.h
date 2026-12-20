@@ -4,6 +4,7 @@
 
 #include "token.h"
 #include "type.h"
+#include "abi_sysv_amd64.h"
 
 #include <stdint.h>
 
@@ -229,10 +230,11 @@ struct Param {
     Declarator *decl;  /* parsed declarator (sema → ty)             */
     StorageClass storage; /* only STORAGE_REGISTER is valid          */
     int offset;        /* stack offset from frame pointer (sema)     */
-    int abi_gpr_start; /* first SysV arg-reg slot (0=rdi..5=r9); -1 stack */
-    int abi_sse_start; /* scalar float/double XMM slot; -1 otherwise */
-    int abi_ngpr;      /* consecutive GPR slots (0 = stack-only arg)   */
-    int abi_stack_bytes; /* bytes on caller stack when abi_ngpr == 0    */
+    int abi_nparts;    /* register parts (eightbytes): 0 = stack-only arg */
+    AbiClass abi_part_class[2]; /* INTEGER or SSE for each part          */
+    int abi_part_reg[2]; /* index within the class's pool: GPR 0=rdi..5=r9,
+                            SSE 0=xmm0..7=xmm7                           */
+    int abi_stack_bytes; /* bytes on caller stack when abi_nparts == 0  */
     Param *next;
 };
 
@@ -320,6 +322,10 @@ struct ExternalDecl {
     Function *function;
     GlobalObject *object;
     ExternalDecl *next;
+    /* List head only, filled by external_append so appends are O(1). */
+    ExternalDecl *tail;
+    Function *last_function;
+    int tail_cached;
 };
 
 /* File-scope typedef collected before functions (parser → sema). */
@@ -329,6 +335,7 @@ struct TypedefDecl {
     Declarator *decl;
     SourceLoc loc;
     TypedefDecl *next;
+    TypedefDecl *tail;  /* list head only: last node, for O(1) append */
 };
 
 /* One field in a struct declaration list (parser → struct_tag_define). */
@@ -338,6 +345,7 @@ struct StructField {
     Declarator *decl;
     SourceLoc loc;
     StructField *next;
+    StructField *last;      /* valid on a list head: the final field */
 };
 
 /* One enumerator in an enum declaration list (parser → enum_tag_define).
@@ -348,6 +356,7 @@ struct Enumerator {
     Node *value;
     SourceLoc loc;
     Enumerator *next;
+    Enumerator *last;   /* list head only: current tail, for O(1) append */
 };
 
 extern TypedefDecl *g_typedef_decls;
@@ -421,6 +430,7 @@ StructField *struct_field_append(StructField *list, Type *spec, Declarator *decl
                                  SourceLoc loc);
 StructField *struct_field_append_bit(StructField *list, Type *spec, Declarator *decl,
                                      Node *bit_width, SourceLoc loc);
+StructField *struct_field_concat(StructField *list, StructField *tail);
 Enumerator *enumerator_new(char *name, Node *value, SourceLoc loc);
 Enumerator *enumerator_append(Enumerator *list, Enumerator *e);
 Member *struct_fields_to_members(StructField *fields, int *out_n, SourceLoc loc);

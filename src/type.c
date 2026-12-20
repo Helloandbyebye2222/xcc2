@@ -374,11 +374,75 @@ void type_struct_layout(Type *ty)
     }
 }
 
+/* Structs with more members than this get a hash index on first lookup;
+ * smaller ones are cheaper to scan. */
+#define MEMBER_INDEX_MIN 16
+
+static unsigned name_hash(const char *s)
+{
+    unsigned h = 2166136261u;
+
+    for (; *s; s++)
+        h = (h ^ (unsigned char)*s) * 16777619u;
+    return h;
+}
+
+/* Open-addressing table of member indices (-1 = empty). The first member
+ * with a given name wins, matching a front-to-back scan. Rebuilt if the
+ * member array changes, which only happens when a struct is completed. */
+static void member_index_build(Type *ty)
+{
+    int cap = 16;
+
+    while (cap < 2 * ty->nmembers)
+        cap *= 2;
+    ty->member_hash = arena_alloc((size_t)cap * sizeof(int));
+    for (int i = 0; i < cap; i++)
+        ty->member_hash[i] = -1;
+    ty->member_hash_cap = cap;
+    for (int i = 0; i < ty->nmembers; i++) {
+        const char *n = ty->members[i].name;
+        unsigned h;
+
+        if (!n)
+            continue;
+        h = name_hash(n) & (unsigned)(cap - 1);
+        while (ty->member_hash[h] >= 0 &&
+               strcmp(ty->members[ty->member_hash[h]].name, n) != 0)
+            h = (h + 1) & (unsigned)(cap - 1);
+        if (ty->member_hash[h] < 0)
+            ty->member_hash[h] = i;
+    }
+    ty->member_hash_of = ty->members;
+    ty->member_hash_n = ty->nmembers;
+}
+
 Member *type_struct_member(Type *ty, const char *name, int *out_index)
 {
     ty = type_unqualified(ty);
     if (!type_is_record(ty) || !name)
         return NULL;
+
+    if (ty->nmembers > MEMBER_INDEX_MIN) {
+        unsigned mask;
+        unsigned h;
+
+        if (ty->member_hash_of != ty->members ||
+            ty->member_hash_n != ty->nmembers)
+            member_index_build(ty);
+        mask = (unsigned)(ty->member_hash_cap - 1);
+        for (h = name_hash(name) & mask; ty->member_hash[h] >= 0;
+             h = (h + 1) & mask) {
+            int i = ty->member_hash[h];
+
+            if (strcmp(ty->members[i].name, name) == 0) {
+                if (out_index)
+                    *out_index = i;
+                return &ty->members[i];
+            }
+        }
+        return NULL;
+    }
 
     for (int i = 0; i < ty->nmembers; i++) {
         if (ty->members[i].name && strcmp(ty->members[i].name, name) == 0) {

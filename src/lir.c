@@ -245,19 +245,28 @@ static int call_arg_size(const Instr *ins, int index)
     return 8;
 }
 
+/* Slots align to their size, except that a flagged slot (the head of a
+ * 16-aligned record) aligns to 16 while still occupying only its own size. */
+static int call_arg_align(const Instr *ins, int index)
+{
+    if (ins->call_arg_align16 && ins->call_arg_align16[index])
+        return 16;
+    return call_arg_size(ins, index);
+}
+
 int lir_call_stack_offset(const Instr *ins, int index)
 {
     int offset = 0;
 
     assert(index >= ins->call_nreg && index < ins->nargs);
     for (int i = ins->call_nreg; i < index; i++) {
-        int size = call_arg_size(ins, i);
-        offset = (offset + size - 1) & -size;
-        offset += size;
+        int align = call_arg_align(ins, i);
+        offset = (offset + align - 1) & -align;
+        offset += call_arg_size(ins, i);
     }
     {
-        int size = call_arg_size(ins, index);
-        return (offset + size - 1) & -size;
+        int align = call_arg_align(ins, index);
+        return (offset + align - 1) & -align;
     }
 }
 

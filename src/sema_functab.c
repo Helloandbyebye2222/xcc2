@@ -6,25 +6,46 @@
  * conflicting-type errors. */
 #include "sema_functab.h"
 #include "diag.h"
+#include "pool.h"
+#include "symtab.h"
 
 #include <string.h>
 
-#define MAX_FUNCS 4096
+/* Every file-scope entity (functions and objects) is a pool record found
+ * through a name index. Nothing is ever unbound: file scope lasts for the
+ * whole translation unit. */
+static Pool funcs;
+static SymTab func_index;
+static int tables_ready;
 
-static FuncSym funcs[MAX_FUNCS];
-static int nfuncs;
+static void functab_tables_init(void)
+{
+    pool_init(&funcs, sizeof(FuncSym));
+    symtab_init(&func_index);
+    tables_ready = 1;
+}
 
 void functab_reset(void)
 {
-    nfuncs = 0;
+    functab_tables_init();
 }
 
 FuncSym *entity_find(const char *name)
 {
-    for (int i = 0; i < nfuncs; i++)
-        if (strcmp(funcs[i].name, name) == 0)
-            return &funcs[i];
-    return NULL;
+    return tables_ready ? symtab_lookup(&func_index, name) : NULL;
+}
+
+/* New zeroed entity named `name`; callers have checked it is not yet bound. */
+static FuncSym *entity_new(char *name)
+{
+    FuncSym *s;
+
+    if (!tables_ready)
+        functab_tables_init();
+    s = pool_push(&funcs);
+    s->name = name;
+    symtab_bind(&func_index, name, s);
+    return s;
 }
 
 FuncSym *filesym_find(const char *name)
@@ -42,12 +63,8 @@ FuncSym *functab_find(const char *name)
 FuncSym *functab_add(char *name, Type *ty, int defined, int implicit,
                      SourceLoc loc)
 {
-    if (nfuncs >= MAX_FUNCS) {
-        diag_error_at(loc, "too many functions in translation unit");
-        return NULL;
-    }
-    FuncSym *s = &funcs[nfuncs++];
-    s->name = name;
+    FuncSym *s = entity_new(name);
+
     s->ty = ty;
     s->kind = FILESYM_FUNCTION;
     s->defined = defined;
@@ -68,11 +85,7 @@ FuncSym *entity_declare(char *name, Type *ty, FileSymKind kind,
     FuncSym *s = entity_find(name);
 
     if (!s) {
-        if (nfuncs >= MAX_FUNCS) {
-            diag_error_at(loc, "too many linked symbols in translation unit");
-            return NULL;
-        }
-        s = &funcs[nfuncs++];
+        s = entity_new(name);
         *s = (FuncSym){
             .name = name,
             .ty = ty,
@@ -175,8 +188,8 @@ void functab_register(Function *fn)
 
 void functab_finalize(void)
 {
-    for (int i = 0; i < nfuncs; i++) {
-        FuncSym *s = &funcs[i];
+    for (size_t i = 0; tables_ready && i < pool_count(&funcs); i++) {
+        FuncSym *s = pool_at(&funcs, i);
 
         if (s->kind == FILESYM_FUNCTION &&
             s->linkage == LINKAGE_INTERNAL && s->referenced && !s->defined) {
@@ -204,13 +217,7 @@ void objecttab_register(GlobalObject *object)
         s->file_visible = 1;
 
     if (!s) {
-        if (nfuncs >= MAX_FUNCS) {
-            diag_error_at(object->loc,
-                          "too many file-scope symbols in translation unit");
-            return;
-        }
-        s = &funcs[nfuncs++];
-        s->name = object->name;
+        s = entity_new(object->name);
         s->ty = object->ty;
         s->kind = FILESYM_OBJECT;
         s->defined = object->decl_kind == OBJECT_DEFINITION;
@@ -278,8 +285,8 @@ void objecttab_register(GlobalObject *object)
 
 void objecttab_finalize(void)
 {
-    for (int i = 0; i < nfuncs; i++) {
-        FuncSym *s = &funcs[i];
+    for (size_t i = 0; tables_ready && i < pool_count(&funcs); i++) {
+        FuncSym *s = pool_at(&funcs, i);
         GlobalObject *object;
 
         if (s->kind != FILESYM_OBJECT || s->defined || !s->tentative)
