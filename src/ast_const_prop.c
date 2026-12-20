@@ -11,6 +11,7 @@
 #include "pool.h"
 #include "type.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 typedef struct {
@@ -23,6 +24,10 @@ typedef struct {
  * stack. The saved stack is truncated back by bind_snap_drop(). */
 static Pool binds;
 static Pool saved;
+/* Frame offsets (sorted) of locals whose address is taken anywhere in the
+ * current function. Such a local can be changed through a pointer, by a
+ * callee, or inside a loop, so it never gets a constant binding. */
+static Pool taken;
 static int pools_ready;
 static int scope_start;
 
@@ -70,10 +75,12 @@ static void bind_clear(void)
     if (!pools_ready) {
         pool_init(&binds, sizeof(Bind));
         pool_init(&saved, sizeof(Bind));
+        pool_init(&taken, sizeof(int));
         pools_ready = 1;
     }
     pool_truncate(&binds, 0);
     pool_truncate(&saved, 0);
+    pool_truncate(&taken, 0);
     scope_start = 0;
 }
 
@@ -98,11 +105,41 @@ static void bind_clear_offset(int offset)
     }
 }
 
+static int cmp_int(const void *a, const void *b)
+{
+    int x = *(const int *)a;
+    int y = *(const int *)b;
+
+    return (x > y) - (x < y);
+}
+
+static int offset_is_address_taken(int offset)
+{
+    size_t n = pool_count(&taken);
+
+    return n && bsearch(&offset, pool_at(&taken, 0), n, sizeof(int),
+                        cmp_int) != NULL;
+}
+
+static void taken_collect(const Function *fn)
+{
+    size_t n;
+
+    for (int i = 0; i < fn->nframe_locals; i++)
+        if (fn->frame_locals[i].address_taken)
+            *(int *)pool_push(&taken) = fn->frame_locals[i].offset;
+    n = pool_count(&taken);
+    if (n > 1)
+        qsort(pool_at(&taken, 0), n, sizeof(int), cmp_int);
+}
+
 static void bind_set(int offset, long val)
 {
     Bind *b;
 
     bind_clear_offset(offset);
+    if (offset_is_address_taken(offset))
+        return;
     b = pool_push(&binds);
     b->offset = offset;
     b->val = val;
@@ -630,5 +667,6 @@ int ast_const_prop_function(Function *fn)
     if (!fn || !fn->body || fn->has_goto)
         return 0;
     bind_clear();
+    taken_collect(fn);
     return prop_stmt_list(fn->body);
 }

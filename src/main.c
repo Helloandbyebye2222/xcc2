@@ -238,9 +238,9 @@ static int compile_one(const char *inpath, const char *outpath,
     ok = 1;
 
 done:
-    if (in != stdin)
+    if (in && in != stdin)
         fclose(in);
-    if (out != stdout && fclose(out) != 0) {
+    if (out && out != stdout && fclose(out) != 0) {
         diag_error("failed closing '%s'", outpath);
         ok = 0;
     }
