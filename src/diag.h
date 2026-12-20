@@ -51,6 +51,16 @@ void diag_print_warnings_help(FILE *f);
 
 /* Driver / fatal messages without a source location (no caret). */
 void diag_error(const char *fmt, ...);
+
+/* Recursion depth guard. Every recursive entry point of sema, lowering and
+ * const-prop brackets its body with diag_nest_enter()/diag_nest_leave().
+ * diag_nest_enter() returns 0 (and the caller must return without recursing
+ * or calling diag_nest_leave()) once XCC_MAX_NEST_DEPTH levels are live. The
+ * first overflow in a translation unit reports "nesting too deep". */
+#define XCC_MAX_NEST_DEPTH 1000
+int diag_nest_enter(SourceLoc loc);
+void diag_nest_leave(void);
+void diag_nest_reset(void);
 void diag_fatal(const char *fmt, ...);
 
 #endif /* XCC_DIAG_H */

@@ -16,11 +16,17 @@ case "$case_name" in
     typedefs)       n=${2:-20000} ;;  # typedef names (old limit 1024)
     enums)          n=${2:-50000} ;;  # enumerators (old limit 4096)
     filescope)      n=${2:-100000} ;; # file-scope declarations (old limit 4096)
-    struct_nest)    n=${2:-1000} ;;   # nested struct depth (old limit 6)
+    struct_nest)    n=${2:-500} ;;    # nested struct depth (old limit 6); s.m.m... counts toward the depth limit
     struct_access)  n=${2:-5000} ;;   # store to and sum every member of one struct
     struct_dag)     n=${2:-28} ;;     # each level nests the previous one twice
     block_nest)     n=${2:-800} ;;    # nested blocks (old limit 256)
-    block_nest_deep) n=${2:-3000} ;;  # const-prop crashed near 2000 (fixed in B5a)
+    block_nest_deep) n=${2:-3000} ;;  # beyond the depth limit (const-prop crashed near 2000 before B5a)
+    expr_paren_deep) n=${2:-200000} ;; # nested parentheses, beyond the parser stack limit (YYMAXDEPTH)
+    expr_chain_deep) n=${2:-5000} ;;  # left-associative chain a+a+...: tree depth beyond the limit
+    expr_nest_ok)   n=${2:-300} ;;    # nested parentheses inside the limit
+    ptr_decl_deep)  n=${2:-200000} ;; # int ***...*p, beyond the parser stack limit
+    paren_decl_deep) n=${2:-200000} ;; # int ((((x)))), beyond the parser stack limit
+    struct_nest_deep) n=${2:-100000} ;; # nested struct definitions, beyond the parser stack limit
     const_binds)    n=${2:-5000} ;;   # live constant bindings in const-prop (old limit 1024)
     struct_tags)    n=${2:-5000} ;;   # struct tags (old limit 256)
     enum_tags)      n=${2:-5000} ;;   # enum tags (old limit 256)
@@ -128,6 +134,53 @@ struct_dag)
         printf "    if (sizeof(struct D%d) != 2 * sizeof(struct D%d)) return 2;\n", n - 1, n - 2;
         print "    return 0;";
         print "}";
+    }' ;;
+expr_paren_deep|expr_nest_ok)
+    awk -v n="$n" 'BEGIN {
+        print "int main(void)";
+        print "{";
+        printf "    int x = ";
+        for (i = 0; i < n; i++) printf "(";
+        printf "1";
+        for (i = 0; i < n; i++) printf ")";
+        print ";";
+        print "    return x == 1 ? 0 : 1;";
+        print "}";
+    }' ;;
+expr_chain_deep)
+    awk -v n="$n" 'BEGIN {
+        print "int main(void)";
+        print "{";
+        print "    int a = 1;";
+        printf "    int x = a";
+        for (i = 1; i < n; i++) printf " + a";
+        print ";";
+        printf "    return x == %d ? 0 : 1;\n", n;
+        print "}";
+    }' ;;
+ptr_decl_deep)
+    awk -v n="$n" 'BEGIN {
+        printf "int ";
+        for (i = 0; i < n; i++) printf "*";
+        print "p;";
+        print "int main(void) { return p == 0 ? 0 : 1; }";
+    }' ;;
+paren_decl_deep)
+    awk -v n="$n" 'BEGIN {
+        printf "int ";
+        for (i = 0; i < n; i++) printf "(";
+        printf "x";
+        for (i = 0; i < n; i++) printf ")";
+        print ";";
+        print "int main(void) { return x == 0 ? 0 : 1; }";
+    }' ;;
+struct_nest_deep)
+    awk -v n="$n" 'BEGIN {
+        for (i = 0; i < n; i++) printf "struct S%d { ", i;
+        printf "int v; ";
+        for (i = n - 1; i >= 1; i--) printf "} m%d; ", i;
+        print "};";
+        print "int main(void) { return sizeof(struct S0) == sizeof(int) ? 0 : 1; }";
     }' ;;
 block_nest|block_nest_deep)
     awk -v n="$n" 'BEGIN {

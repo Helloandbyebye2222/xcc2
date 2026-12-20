@@ -16,10 +16,14 @@
 # runaway memory growth fails the case instead of exhausting the machine.
 # Sanitizer builds reserve huge address ranges: set it to "unlimited" there.
 #
-# XCC_STRESS_SKIP="case ..." skips the named cases. make sanitize skips
-# block_nest_deep: lower_stmt has a ~9.5 KB frame under ASan, so about 1000
-# nested blocks overflow the 8 MB stack. Const-prop no longer contributes
-# (B5a); a depth guard or smaller lower frames are plan B5b.
+# XCC_STRESS_SKIP="case ..." skips the named cases (none are skipped by
+# default, including under make sanitize).
+#
+# Depth cases (block_nest_deep, expr_chain_deep, ...) are "fail": xcc rejects
+# them with a "nesting too deep" diagnostic (the 1000-level limit of
+# XCC_MAX_NEST_DEPTH, or the parser stack limit for the parenthesis, pointer
+# and struct cases), never a crash. gcc is not run for fail cases; it gives up
+# on the largest inputs itself.
 #
 # Usage: tests/stress/run-stress.sh [case ...]    (XCC overrides ./xcc)
 set -u
@@ -40,7 +44,13 @@ struct_nest:pass
 struct_access:pass
 struct_dag:pass
 block_nest:pass
-block_nest_deep:pass
+block_nest_deep:fail
+expr_paren_deep:fail
+expr_chain_deep:fail
+expr_nest_ok:pass
+ptr_decl_deep:fail
+paren_decl_deep:fail
+struct_nest_deep:fail
 const_binds:pass
 struct_tags:pass
 enum_tags:pass
@@ -75,8 +85,11 @@ for c in $cases; do
     src="$TMP/$c.c"
     "$GEN" "$c" > "$src" || { echo "FAIL $c: generator error"; fail=$((fail + 1)); continue; }
 
-    if ! gcc -std=c89 -w "$src" -o "$TMP/$c.gcc" 2> "$TMP/gcc.err" ||
-       ! "$TMP/$c.gcc"; then
+    # The reference only matters for cases xcc must compile: gcc itself gives
+    # up on the largest depth inputs, so fail cases skip it.
+    if [ "$want" = pass ] &&
+       { ! gcc -std=c89 -w "$src" -o "$TMP/$c.gcc" 2> "$TMP/gcc.err" ||
+         ! "$TMP/$c.gcc"; }; then
         echo "FAIL $c: gcc reference does not build or run clean"
         fail=$((fail + 1))
         continue

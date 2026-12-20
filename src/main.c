@@ -137,6 +137,7 @@ static void append_input(const char ***inputs, size_t *count, size_t *cap,
 
 static void reset_translation_unit(void)
 {
+    diag_nest_reset();
     parser_reset();
     ast_reset();
     typedef_reset();

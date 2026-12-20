@@ -393,3 +393,32 @@ void diag_fatal(const char *fmt, ...)
     va_end(ap);
     exit(1);
 }
+
+/* Recursion depth guard; see diag.h. */
+static int nest_depth;
+static int nest_reported;
+
+int diag_nest_enter(SourceLoc loc)
+{
+    if (nest_depth >= XCC_MAX_NEST_DEPTH) {
+        if (!nest_reported) {
+            nest_reported = 1;
+            diag_error_at(loc, "nesting too deep (limit is %d levels)",
+                          XCC_MAX_NEST_DEPTH);
+        }
+        return 0;
+    }
+    nest_depth++;
+    return 1;
+}
+
+void diag_nest_leave(void)
+{
+    nest_depth--;
+}
+
+void diag_nest_reset(void)
+{
+    nest_depth = 0;
+    nest_reported = 0;
+}

@@ -7,6 +7,7 @@
 #include "ast_const_prop.h"
 
 #include "ast_const_fold.h"
+#include "diag.h"
 #include "pool.h"
 #include "type.h"
 
@@ -141,7 +142,17 @@ static void invalidate_all_binds(void)
     pool_truncate(&binds, 0);
 }
 
+static void invalidate_assigned_in_expr_impl(Node *n);
+
 static void invalidate_assigned_in_expr(Node *n)
+{
+    if (!diag_nest_enter(n ? n->loc : (SourceLoc){0}))
+        return;
+    invalidate_assigned_in_expr_impl(n);
+    diag_nest_leave();
+}
+
+static void invalidate_assigned_in_expr_impl(Node *n)
 {
     if (!n)
         return;
@@ -210,7 +221,17 @@ static void invalidate_assigned_in_list(Node *body)
         invalidate_assigned_in_stmt(s);
 }
 
+static void invalidate_assigned_in_stmt_impl(Node *s);
+
 static void invalidate_assigned_in_stmt(Node *s)
+{
+    if (!diag_nest_enter(s ? s->loc : (SourceLoc){0}))
+        return;
+    invalidate_assigned_in_stmt_impl(s);
+    diag_nest_leave();
+}
+
+static void invalidate_assigned_in_stmt_impl(Node *s)
 {
     if (!s)
         return;
@@ -276,7 +297,20 @@ static int prop_stmt_loop_list(Node *body)
     return changed;
 }
 
+static int prop_stmt_loop_impl(Node *s);
+
 static int prop_stmt_loop(Node *s)
+{
+    int r;
+
+    if (!diag_nest_enter(s ? s->loc : (SourceLoc){0}))
+        return 0;
+    r = prop_stmt_loop_impl(s);
+    diag_nest_leave();
+    return r;
+}
+
+static int prop_stmt_loop_impl(Node *s)
 {
     int changed = 0;
 
@@ -336,7 +370,20 @@ static int prop_stmt_loop(Node *s)
     }
 }
 
+static int prop_expr_impl(Node **np, int rvalue, int allow_subst);
+
 static int prop_expr(Node **np, int rvalue, int allow_subst)
+{
+    int r;
+
+    if (!diag_nest_enter(*np ? (*np)->loc : (SourceLoc){0}))
+        return 0;
+    r = prop_expr_impl(np, rvalue, allow_subst);
+    diag_nest_leave();
+    return r;
+}
+
+static int prop_expr_impl(Node **np, int rvalue, int allow_subst)
 {
     Node *n = *np;
     int changed = 0;
@@ -463,7 +510,20 @@ static int prop_stmt_list(Node *body)
     return changed;
 }
 
+static int prop_stmt_impl(Node *s);
+
 static int prop_stmt(Node *s)
+{
+    int r;
+
+    if (!diag_nest_enter(s ? s->loc : (SourceLoc){0}))
+        return 0;
+    r = prop_stmt_impl(s);
+    diag_nest_leave();
+    return r;
+}
+
+static int prop_stmt_impl(Node *s)
 {
     int changed = 0;
     long v;

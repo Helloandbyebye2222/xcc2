@@ -2396,7 +2396,20 @@ static int lower_compound_assign(LowerCtx *c, Node *n)
     return widen_loaded_value(c, result, n->ty);
 }
 
+static int lower_expr_impl(LowerCtx *c, Node *n);
+
 static int lower_expr(LowerCtx *c, Node *n)
+{
+    int v;
+
+    if (!diag_nest_enter(n->loc))
+        return fresh(c);
+    v = lower_expr_impl(c, n);
+    diag_nest_leave();
+    return v;
+}
+
+static int lower_expr_impl(LowerCtx *c, Node *n)
 {
     if (n->func_decay && n->kind == ND_VAR) {
         int dst = fresh(c);
@@ -2807,7 +2820,17 @@ static void lower_branch(LowerCtx *c, Node *cond, int true_label,
     emit(c, (Instr){ .op = LIR_JMP, .label = false_label });
 }
 
+static void lower_stmt_impl(LowerCtx *c, Node *n);
+
 static void lower_stmt(LowerCtx *c, Node *n)
+{
+    if (!diag_nest_enter(n->loc))
+        return;
+    lower_stmt_impl(c, n);
+    diag_nest_leave();
+}
+
+static void lower_stmt_impl(LowerCtx *c, Node *n)
 {
     switch (n->kind) {
     case ND_RETURN: {

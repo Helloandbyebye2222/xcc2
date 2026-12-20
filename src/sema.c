@@ -980,7 +980,12 @@ static void resolve_expr_ctx(Node *n, ExprCtx ctx)
     if (!n)
         return;
 
+    if (!diag_nest_enter(n->loc)) {
+        n->ty = type_int();
+        return;
+    }
     resolve_expr_inner(n, ctx);
+    diag_nest_leave();
 
     /* C89 3.2.2.1: arrays and functions do not decay inside sizeof or &. */
     if (ctx == CTX_RVALUE) {
@@ -1795,7 +1800,17 @@ static GlobalObject *new_block_static(Node *decl)
     return object;
 }
 
+static void resolve_stmt_impl(Node *s);
+
 static void resolve_stmt(Node *s)
+{
+    if (!diag_nest_enter(s->loc))
+        return;
+    resolve_stmt_impl(s);
+    diag_nest_leave();
+}
+
+static void resolve_stmt_impl(Node *s)
 {
     switch (s->kind) {
     case ND_DECL:

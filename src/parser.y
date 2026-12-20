@@ -1,7 +1,13 @@
 /* SPDX-License-Identifier: MIT */
 %{
+/* Bison stack limit, set explicitly (the default is 10000). The stack is
+ * heap-allocated; 100000 leaves room for 1000 nested levels of any construct
+ * so the semantic depth guard (XCC_MAX_NEST_DEPTH) reports first. */
+#define YYMAXDEPTH 100000
+
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "token.h"
 #include "ast.h"
@@ -949,6 +955,8 @@ arg_list:
 
 void yyerror(const char *msg)
 {
+    if (strcmp(msg, "memory exhausted") == 0)
+        msg = "nesting too deep";
     diag_error_at((SourceLoc){ yylloc.file, yylloc.first_line,
                                yylloc.first_column }, "%s", msg);
 }
