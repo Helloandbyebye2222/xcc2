@@ -45,16 +45,25 @@ strings and register names belong only in `emit_*.c` (see `src/target.h`).
   struct, 50000 enumerators, 100000 file-scope declarations, ...) and
   `run-stress.sh` builds each with gcc and xcc and compares exit codes. Each
   case has an expected status (`pass` or `fail`) in `run-stress.sh`; a case is
-  `fail` while a fixed table still rejects it with a "too many" diagnostic.
-  Flip it to `pass` in the commit that removes the limit.
+  `fail` when xcc must reject it with a diagnostic ("too many" or "nesting
+  too deep"), never a crash. Flip it to `pass` in the commit that removes a
+  limit.
 - `tests/run-layout.sh` generates random structs and unions (scalars, arrays,
   nested records) and compares every `sizeof` and `offsetof` with gcc's.
   Bit-fields are included by default and follow the SysV ABI packing;
   `XCC_LAYOUT_BITFIELDS=0` turns them off.
-- Structs and unions have no member or nesting limit. More than 127 members
-  (the C89 minimum guarantee) draws the default-on `large-struct` warning.
-- `XCC_STRESS_SKIP="case ..."` skips stress cases; `make sanitize` skips
-  `block_nest` until const-prop's stack use is fixed (see run-stress.sh).
+- No fixed-size internal tables remain: struct members and nesting, locals,
+  typedefs, tags, enumerators, file-scope names and const-prop bindings all
+  grow on demand. More than 127 struct members (the C89 minimum guarantee)
+  draws the default-on `large-struct` warning. Remaining caps are bounded by
+  the ABI or OS (`reg_slots`, `sse_slots`, path buffers) plus the 4096-argument
+  sanity cap `XCC_MAX_CALL_ARGS`.
+- Recursion depth is limited to `XCC_MAX_NEST_DEPTH` (1000 levels, `diag.h`)
+  in sema, lowering and const-prop; deeper input gets a "nesting too deep"
+  error. Every new recursive walker over the AST must use
+  `diag_nest_enter()`/`diag_nest_leave()`. The Bison stack limit
+  (`YYMAXDEPTH`, 100000) reports through the same diagnostic.
+- `XCC_STRESS_SKIP="case ..."` skips stress cases; `make sanitize` skips none.
 - `XCC=./other-xcc` makes the test scripts run another compiler binary
   (`make sanitize` uses this).
 - New behavior needs a test. Cover error and edge cases, not only happy paths.
