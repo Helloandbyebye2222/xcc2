@@ -84,6 +84,7 @@ test: $(BIN) $(BUILD)/lir-tests $(BUILD)/abi-classify-test
 	./tests/run-cpp.sh
 	./tests/run-cpp-driver.sh
 	./tests/run-layout.sh
+	./tests/run-multi-tu.sh
 
 examples: $(BIN)
 	./examples/build.sh
@@ -104,6 +105,7 @@ sanitize:
 	ASAN_OPTIONS=detect_leaks=0 XCC=./xcc-san ./tests/run-cpp.sh
 	ASAN_OPTIONS=detect_leaks=0 XCC=./xcc-san ./tests/run-cpp-driver.sh
 	ASAN_OPTIONS=detect_leaks=0 XCC=./xcc-san ./tests/run-layout.sh
+	ASAN_OPTIONS=detect_leaks=0 XCC=./xcc-san ./tests/run-multi-tu.sh
 	ASAN_OPTIONS=detect_leaks=0 XCC=./xcc-san XCC_STRESS_VMEM_KB=unlimited ./tests/stress/run-stress.sh
 
 clean:

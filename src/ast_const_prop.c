@@ -59,6 +59,12 @@ static void bind_snap_drop(const BindSnap *s)
     pool_truncate(&saved, s->base);
 }
 
+void ast_const_prop_reset(void)
+{
+    pools_ready = 0;
+    scope_start = 0;
+}
+
 static void bind_clear(void)
 {
     if (!pools_ready) {

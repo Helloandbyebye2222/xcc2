@@ -13,6 +13,7 @@
 #include <unistd.h>
 
 #include "ast.h"
+#include "ast_const_prop.h"
 #include "diag.h"
 #include "lexer.h"
 #include "source.h"
@@ -140,6 +141,7 @@ static void reset_translation_unit(void)
     diag_nest_reset();
     parser_reset();
     ast_reset();
+    ast_const_prop_reset();
     typedef_reset();
     struct_tag_reset();
     enum_reset();
