@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MIT */
+
+/* sema_enum.c - Enumerator constant table and enum tag scopes. */
 #include "sema_enum.h"
 #include "diag.h"
 #include "arena.h"

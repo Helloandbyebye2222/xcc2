@@ -1,4 +1,9 @@
 /* SPDX-License-Identifier: MIT */
+
+/* abi_sysv_amd64.c - System V AMD64 ABI classification for call arguments and returns.
+ *
+ * Decides whether an argument or return value uses GPRs, the stack, or an
+ * sret pointer. Only the integer/pointer record subset is covered. */
 #include "abi_sysv_amd64.h"
 
 static int align_up(int n, int align)

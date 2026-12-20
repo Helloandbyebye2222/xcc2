@@ -1,4 +1,9 @@
 /* SPDX-License-Identifier: MIT */
+
+/* lir_opt.c - Driver for the LIR optimization passes.
+ *
+ * Runs the SSA-stage passes (mem2reg, copy propagation, DCE, LICM) and then
+ * the repeated post-SSA simplification passes. */
 #include "lir_opt.h"
 
 #include "lir_algebraic_simplify.h"

@@ -1,4 +1,9 @@
 /* SPDX-License-Identifier: MIT */
+
+/* macro.c - Macro table and expansion.
+ *
+ * Object-like and function-like macros, # and ##, argument prescan, and hide
+ * sets that stop recursive expansion. */
 #include "cpp/macro.h"
 
 #include "arena.h"

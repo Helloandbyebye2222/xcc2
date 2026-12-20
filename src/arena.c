@@ -1,4 +1,9 @@
 /* SPDX-License-Identifier: MIT */
+
+/* arena.c - Bump allocator behind every compiler data structure.
+ *
+ * Memory is carved from large blocks and released all at once; there is no
+ * per-object free. Allocation failure and size overflow are fatal. */
 #include "arena.h"
 #include "diag.h"
 

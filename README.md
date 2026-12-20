@@ -79,9 +79,9 @@ acceptance test suite.
 | function-scoped labels and `goto` (forward and backward) | |
 | prefix/postfix `++` and `--` on integer and pointer lvalues | |
 | arithmetic, bitwise, shifts, comparisons, unary `+`/`-`/`~`, compound assignments, `&&`, `\|\|`, `!`, `?:`, comma | |
-| Variadic Functions and Multi declerators
+| variadic functions and multiple declarators in one declaration | |
 | pointer `==` / `!=` / ordering, truthiness, `p == 0` | |
-| `U`/`u` and `L`/`l` integer suffixes (including `UL`/`LU`); `0x` hex literals (C89 typing) |
+| `U`/`u` and `L`/`l` integer suffixes (including `UL`/`LU`); `0x` hex literals (C89 typing) | |
 | `const` qualification, including pointer levels and assignment constraints | |
 | `int`/`long` promotions; `ptr - ptr` → `long` | |
 | warnings (`implicit` decl, unprototyped calls, `char` overflow, …) | |
@@ -94,8 +94,7 @@ acceptance test suite.
 | **`enum`** (tagged/anonymous, enumerator constants, enum variables as `int`) | |
 | `struct S *` / `union U *` parameters and returns, struct/union by-value param/return | |
 | file- and block-scope `extern`/`static`, block-scope `auto`/`register`, and `register` parameters | |
-| Compiler headers such as `stdio.h` | GNU `__typeof__` |
-| |  |
+| compiler headers such as `stdio.h` (see [`include/README.md`](include/README.md)) | GNU `__typeof__` |
 
 `typedef`, `extern`, and `static` are supported at file and block scope.
 
@@ -205,6 +204,8 @@ marker-free preprocessed C without invoking the parser. Includes and other
 directives remain a work in progress; quoted and angle-bracket includes with
 `-I` search paths are available experimentally. See
 [`src/cpp/README.md`](src/cpp/README.md) for the detailed support matrix.
+The compiler's `__builtin_*` forms and predefined macros are documented in
+[`docs/builtins.md`](docs/builtins.md).
 
 The parser builds AST nodes and attaches parsed types to declarations. **sema**
 owns type checking. **lower** builds CFG-based LIR with virtual registers;
@@ -258,6 +259,17 @@ internal test instrumentation and portable test suite.
 - arm64 support
 - broaden the SysV AMD64 ABI beyond the current integer/pointer record subset
 - compile increasingly substantial C89 programs and libraries
+
+## Documentation
+
+| Document | Covers |
+| --- | --- |
+| [`docs/builtins.md`](docs/builtins.md) | `__builtin_*` forms and predefined macros |
+| [`src/cpp/README.md`](src/cpp/README.md) | preprocessor support matrix and design |
+| [`include/README.md`](include/README.md) | implementation headers and the POSIX tier |
+| [`examples/README.md`](examples/README.md) | example programs |
+| [`repos/README.md`](repos/README.md) | third-party build checks |
+| [`AGENTS.md`](AGENTS.md) | contributor and coding-agent guide |
 
 ## License
 

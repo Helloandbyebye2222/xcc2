@@ -1,4 +1,9 @@
 /* SPDX-License-Identifier: MIT */
+
+/* lexer.c - Adapter from preprocessing tokens to parser tokens (yylex).
+ *
+ * Recognizes keywords, decodes literals and converts integer constants. It
+ * also classifies typedef names, which the parser needs to disambiguate. */
 #include "lexer.h"
 
 #include "arena.h"

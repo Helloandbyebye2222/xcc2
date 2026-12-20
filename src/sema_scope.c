@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MIT */
+
+/* sema_scope.c - Block scopes and stack-frame layout for locals. */
 #include "sema_scope.h"
 #include "sema_functab.h"
 #include "diag.h"

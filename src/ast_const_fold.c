@@ -1,4 +1,9 @@
 /* SPDX-License-Identifier: MIT */
+
+/* ast_const_fold.c - AST-level constant folding.
+ *
+ * Replaces expressions whose operands are known constants with their value.
+ * Runs with constant propagation from ast_opt.c. */
 #include "ast_const_fold.h"
 
 #include "intconst.h"

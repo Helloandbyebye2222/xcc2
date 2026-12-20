@@ -1,4 +1,8 @@
 /* SPDX-License-Identifier: MIT */
+
+/* lir_algebraic_simplify.c - LIR algebraic simplification.
+ *
+ * Rewrites identities such as x+0 and x*1 into simpler instructions. */
 #include "lir_algebraic_simplify.h"
 
 #include <stdlib.h>

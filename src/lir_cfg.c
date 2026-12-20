@@ -1,4 +1,9 @@
 /* SPDX-License-Identifier: MIT */
+
+/* lir_cfg.c - LIR control-flow graph maintenance and verification.
+ *
+ * Rebuilds predecessor lists and checks that every block, operand, and
+ * value type is well formed (--xcc-verify-lir). */
 #include "lir_cfg.h"
 
 #include "arena.h"

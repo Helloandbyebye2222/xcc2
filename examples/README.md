@@ -1,6 +1,6 @@
 # xcc examples
 
-Small programs for xcc **0.0.1.3**.
+Small programs for xcc.
 
 ## Runnable programs
 
@@ -19,6 +19,18 @@ binary.
 | `critter.c`      | Multi-species 8x8 world simulation   | 20        |
 | `job_queue.c`    | Macro-generated configurable queue   | 67        |
 | `warnex.c`       | Warning demo (compiles; see stderr)  | 42        |
+| `bytecode_vm.c`  | Stack bytecode interpreter, computes 5! | 120    |
+| `xtea.c`         | XTEA encrypt/decrypt round trip      | 0         |
+| `unsigned_checksum.c` | Unsigned-byte checksum          | 100       |
+| `cfg.c`          | `goto`-based error/cleanup control flow | 0      |
+| `typehell.c`     | Function-pointer typedef, nested calls, pointer cast | 0 |
+| `cocp.c`         | Constant propagation input           | 57        |
+| `coptf.c`        | Constant folding input               | 57        |
+| `dcee.c`         | Dead-code elimination input          | 0         |
+| `array.c`        | Local array initializer              | 0         |
+| `brace.c`        | Deeply nested blocks                 | 0         |
+| `vsmall.c`       | Tiny program for checking assembly size | 0      |
+| `vvsmall.c`      | Smallest valid program               | 0         |
 
 `critter.c` is a multi-species Cornell-style simulation on an 8x8 grid: three
 critters (herbivore, carnivore, scavenger) with function-pointer brains, BFS

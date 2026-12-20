@@ -6,6 +6,7 @@
 int main(void)
 {
     LirTestCase cases[] = {
+        {"ivset-random",test_ivset_random}, {"ivset-closed-ends",test_ivset_closed_ends},
         {"algebraic-identities",test_algebraic_identities}, {"algebraic-annihilators",test_algebraic_annihilators},
         {"algebraic-safety",test_algebraic_safety}, {"strength-mul-pow2",test_strength_mul_pow2},
         {"strength-signed-divmod",test_strength_signed_divmod}, {"strength-unsigned-rejections",test_strength_unsigned_and_rejections},
@@ -17,6 +18,7 @@ int main(void)
         {"mem2reg-i32-phi",test_mem2reg_i32_phi}, {"mem2reg-loop",test_mem2reg_loop},
         {"mem2reg-float",test_mem2reg_float}, {"mem2reg-f80",test_mem2reg_f80},
         {"mem2reg-rejections",test_mem2reg_rejections},
+        {"mem2reg-many-slots",test_mem2reg_many_slots}, {"mem2reg-interior-access",test_mem2reg_interior_access},
         {"copy-prop-f80-chain",test_copy_prop_f80_chain},
         {"copy-prop-f80-self-move",test_copy_prop_f80_self_move},
         {"cfg-simplify-forwarding",test_cfg_simplify_forwarding},

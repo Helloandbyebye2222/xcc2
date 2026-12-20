@@ -1,4 +1,9 @@
 /* SPDX-License-Identifier: MIT */
+
+/* include.c - #include resolution.
+ *
+ * Searches the including file's directory for quoted includes, then the -I
+ * directories, and caches files that were already read. */
 #include "cpp/include.h"
 
 #include "arena.h"

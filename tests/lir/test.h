@@ -34,6 +34,8 @@ void test_add_local(LirFn *fn, int offset, int size, int promotable,
     "expected %s == %s, got %ld and %ld", #a, #b, _a, _b); return; } \
     } while (0)
 
+void test_ivset_random(void);
+void test_ivset_closed_ends(void);
 void test_algebraic_identities(void);
 void test_algebraic_annihilators(void);
 void test_algebraic_safety(void);
@@ -54,6 +56,8 @@ void test_mem2reg_loop(void);
 void test_mem2reg_float(void);
 void test_mem2reg_f80(void);
 void test_mem2reg_rejections(void);
+void test_mem2reg_many_slots(void);
+void test_mem2reg_interior_access(void);
 void test_copy_prop_f80_chain(void);
 void test_copy_prop_f80_self_move(void);
 void test_cfg_simplify_forwarding(void);

@@ -1,4 +1,9 @@
 /* SPDX-License-Identifier: MIT */
+
+/* lir_licm.c - Loop-invariant code motion.
+ *
+ * Finds natural loops from back edges and hoists invariant instructions
+ * that are safe to speculate into the loop preheader. */
 #include "lir_licm.h"
 
 #include "arena.h"

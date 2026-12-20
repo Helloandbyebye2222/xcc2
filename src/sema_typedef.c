@@ -1,4 +1,9 @@
 /* SPDX-License-Identifier: MIT */
+
+/* sema_typedef.c - Scoped typedef name table.
+ *
+ * Binds typedef names, hides them when shadowed, and answers the lexer's
+ * "is this identifier a type?" query. */
 #include "sema_typedef.h"
 #include "diag.h"
 

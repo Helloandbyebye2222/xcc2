@@ -1,4 +1,9 @@
 /* SPDX-License-Identifier: MIT */
+
+/* lir.c - LIR construction helpers and text dump.
+ *
+ * Builds operands, instructions, blocks, and functions, and prints them for
+ * the --xcc-dump-*lir flags. */
 #include "lir.h"
 #include "arena.h"
 

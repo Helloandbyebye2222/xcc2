@@ -1,4 +1,9 @@
 /* SPDX-License-Identifier: MIT */
+
+/* expr.c - Preprocessor #if/#elif expression evaluator.
+ *
+ * A self-contained C89 integer evaluator with no dependency on the parser,
+ * AST, or type system. */
 #include "cpp/expr.h"
 
 #include "diag.h"

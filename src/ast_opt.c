@@ -1,4 +1,9 @@
 /* SPDX-License-Identifier: MIT */
+
+/* ast_opt.c - Driver for the AST optimizations.
+ *
+ * Alternates constant propagation and folding on each function definition
+ * until nothing changes or MAX_ROUNDS is reached. */
 #include "ast_opt.h"
 
 #include "ast_const_fold.h"

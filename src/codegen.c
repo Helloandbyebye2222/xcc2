@@ -1,4 +1,9 @@
 /* SPDX-License-Identifier: MIT */
+
+/* codegen.c - Back-end driver: sema output to assembly text.
+ *
+ * For each function it lowers to LIR, optimizes, allocates registers, and
+ * emits x86-64. It also writes string literals and global objects. */
 #include "codegen.h"
 #include "sema.h"
 #include "lower.h"

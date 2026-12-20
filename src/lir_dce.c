@@ -1,4 +1,9 @@
 /* SPDX-License-Identifier: MIT */
+
+/* lir_dce.c - LIR dead-code elimination.
+ *
+ * Removes instructions and phi nodes whose results are never used,
+ * keeping anything with side effects. */
 #include "lir_dce.h"
 
 #include "arena.h"
@@ -9,7 +14,8 @@ typedef enum {
     DEF_PHI,
 } DefKind;
 
-#if 0 /* DCE roots for in-place fp updates; paired with lower emit path. */
+#if 0 /* Disabled with the in-place stack update in lower.c (see the note there):
+       DCE roots for such updates. */
 static int is_fp_imm_mem_update(const Instr *ins)
 {
     return ins->dst == LIR_NO_VREG &&

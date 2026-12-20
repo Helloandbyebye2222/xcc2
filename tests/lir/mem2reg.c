@@ -119,3 +119,47 @@ void test_mem2reg_rejections(void)
     test_return(fn,b,lir_vreg(ok)); test_finish(fn); CHECK(lir_promote_memory_to_registers(fn)); lir_cfg_verify(fn);
     CHECK_EQ(accesses(fn,-4),1); CHECK_EQ(accesses(fn,-8),2); CHECK_EQ(accesses(fn,-9),2); CHECK_EQ(accesses(fn,-16),2);
 }
+
+/* Many promotable slots: phi placement must give every slot its own phi with
+ * the right per-predecessor inputs (exercises the slot index and the
+ * single-pass store scan). */
+void test_mem2reg_many_slots(void)
+{
+    enum { N = 300 };
+    LirFn *fn=test_fn("mem2reg_many_slots"); int e=fn->entry_block,l=test_block(fn),r=test_block(fn),j=test_block(fn);
+    int cond=test_vreg(fn),got=0; int lv[N],rv[N];
+    for (int i=0;i<N;i++) test_add_local(fn,-4*(i+1),4,1,0);
+    test_branch(fn,e,lir_vreg(cond),lir_imm(0),l,r);
+    for (int i=0;i<N;i++) { lv[i]=test_vreg(fn); rv[i]=test_vreg(fn); }
+    for (int i=0;i<N;i++) { test_emit(fn,l,movi(lv[i],i)); test_emit(fn,l,store(-4*(i+1),4,lv[i])); }
+    for (int i=0;i<N;i++) { test_emit(fn,r,movi(rv[i],1000+i)); test_emit(fn,r,store(-4*(i+1),4,rv[i])); }
+    test_jump(fn,l,j); test_jump(fn,r,j);
+    for (int i=0;i<N;i++) { got=test_vreg(fn); test_emit(fn,j,load(got,-4*(i+1),4)); }
+    test_return(fn,j,lir_vreg(got)); test_finish(fn); CHECK(lir_promote_memory_to_registers(fn)); lir_cfg_verify(fn);
+    CHECK_EQ(test_op_count(fn,LIR_STORE),0); CHECK_EQ(fn->blocks[j].nphis,N);
+    for (int i=0;i<N;i++) {
+        int found=0;
+        for (int p=0;p<fn->blocks[j].nphis;p++) {
+            LirPhi *phi=&fn->blocks[j].phis[p];
+            if (test_phi_input(phi,l)==lv[i]) { CHECK_EQ(test_phi_input(phi,r),rv[i]); found=1; }
+        }
+        CHECK(found);
+    }
+}
+
+/* A non-load/store access to the middle of a slot must keep it in memory even
+ * when many other slots sit around it. */
+void test_mem2reg_interior_access(void)
+{
+    LirFn *fn=test_fn("mem2reg_interior"); int b=fn->entry_block,v=test_vreg(fn),ok=test_vreg(fn),big=test_vreg(fn),x=test_vreg(fn);
+    for (int i=0;i<50;i++) test_add_local(fn,-4*(i+1),4,1,0);
+    test_add_local(fn,-5000,8,1,0);
+    test_emit(fn,b,movi(v,5));
+    for (int i=0;i<50;i++) test_emit(fn,b,store(-4*(i+1),4,v));
+    test_emit(fn,b,load(ok,-4,4));
+    test_emit(fn,b,store(-5000,8,v)); test_emit(fn,b,load(big,-5000,8));
+    test_emit(fn,b,(Instr){.op=LIR_ADD,.dst=x,.a=lir_mem(LIR_FP,-4996),.b=lir_imm(1),.w=LIR_W4});
+    test_return(fn,b,lir_vreg(ok)); test_finish(fn); CHECK(lir_promote_memory_to_registers(fn)); lir_cfg_verify(fn);
+    CHECK_EQ(accesses(fn,-5000),2);     /* store and load both kept */
+    CHECK_EQ(accesses(fn,-4),1);        /* loaded neighbor was promoted: only the seed load is left */
+}

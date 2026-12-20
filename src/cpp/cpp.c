@@ -1,4 +1,9 @@
 /* SPDX-License-Identifier: MIT */
+
+/* cpp.c - Preprocessor core: directives and the cpp_next token stream.
+ *
+ * Handles conditionals, #define/#undef, #include, #error, #pragma, and
+ * #line, delegating macro expansion to macro.c. See src/cpp/README.md. */
 #include "cpp/cpp.h"
 
 #include "cpp/expr.h"

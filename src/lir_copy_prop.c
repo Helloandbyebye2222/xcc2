@@ -1,4 +1,9 @@
 /* SPDX-License-Identifier: MIT */
+
+/* lir_copy_prop.c - LIR copy propagation for F80 values.
+ *
+ * Removes redundant register-to-register moves of long double values by
+ * rewriting uses to the original vreg. */
 #include "lir_copy_prop.h"
 
 #include "arena.h"

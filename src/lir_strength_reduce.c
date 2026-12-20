@@ -1,4 +1,9 @@
 /* SPDX-License-Identifier: MIT */
+
+/* lir_strength_reduce.c - LIR strength reduction.
+ *
+ * Rewrites multiplies by constant powers of two as shifts, and divides and
+ * modulo by them as dedicated signed/unsigned power-of-two operations. */
 #include "lir_strength_reduce.h"
 
 #include <stdlib.h>

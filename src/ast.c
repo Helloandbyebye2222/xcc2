@@ -1,4 +1,9 @@
 /* SPDX-License-Identifier: MIT */
+
+/* ast.c - AST construction and declaration-specifier handling.
+ *
+ * Provides the node constructors the parser's grammar actions call, and
+ * collects declaration specifiers into types. Type checking is in sema. */
 #include "ast.h"
 #include "arena.h"
 #include "diag.h"

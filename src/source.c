@@ -1,4 +1,9 @@
 /* SPDX-License-Identifier: MIT */
+
+/* source.c - Retained source files and file identity.
+ *
+ * Reads input, tracks include origins and logical #line names, and compares
+ * files by device/inode for #pragma once. */
 #define _XOPEN_SOURCE 700
 #include "source.h"
 

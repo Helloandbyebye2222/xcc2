@@ -1,4 +1,9 @@
 /* SPDX-License-Identifier: MIT */
+
+/* lower.c - AST to LIR lowering.
+ *
+ * Turns each typed function into a control-flow graph of virtual-register
+ * instructions, including ABI parameter handling and builtins. */
 #include "lower.h"
 #include "target.h"
 #include "abi_sysv_amd64.h"
@@ -553,6 +558,35 @@ static int lower_object_addr(LowerCtx *c, Node *n)
             .dst = dst,
             .a = lir_mem(LIR_FP, tmp),
         });
+        return dst;
+    }
+    case ND_COND: {
+        /* cond ? a : b on records: select the address of the chosen object.
+         * Call arms share the one call-scratch slot because only one arm
+         * runs. */
+        int yes = lir_new_label(c->lf);
+        int no = lir_new_label(c->lf);
+        int merge = lir_new_label(c->lf);
+        int dst = fresh(c);
+        int yes_addr;
+        int no_addr;
+        LirBlockId yes_exit;
+        LirBlockId no_exit;
+        LirPhi *phi;
+
+        lower_branch(c, n->cond, yes, no);
+        emit(c, (Instr){ .op = LIR_LABEL, .label = yes });
+        yes_addr = lower_object_addr(c, n->then_expr);
+        yes_exit = c->current;
+        emit(c, (Instr){ .op = LIR_JMP, .label = merge });
+        emit(c, (Instr){ .op = LIR_LABEL, .label = no });
+        no_addr = lower_object_addr(c, n->else_expr);
+        no_exit = c->current;
+        emit(c, (Instr){ .op = LIR_JMP, .label = merge });
+        emit(c, (Instr){ .op = LIR_LABEL, .label = merge });
+        phi = lir_block_add_phi(current_block(c), dst);
+        lir_phi_add_input(phi, yes_exit, yes_addr);
+        lir_phi_add_input(phi, no_exit, no_addr);
         return dst;
     }
     default:
@@ -2610,6 +2644,21 @@ static void lower_stmt(LowerCtx *c, Node *n)
                 .a = lir_mem(LIR_FP, n->offset),
             });
             lower_struct_from_scalar(c, addr, n->ty, n->init->operand);
+            return;
+        }
+        if (n->init && type_is_record(n->ty)) {
+            /* T x = <record object>: a variable, member, dereference,
+             * conditional or va_arg yields the source's address; copy it. */
+            int src = lower_object_addr(c, n->init);
+            int dst = fresh(c);
+
+            emit(c, (Instr){
+                .op = LIR_LEA,
+                .dst = dst,
+                .a = lir_mem(LIR_FP, n->offset),
+            });
+            emit_memcpy(c, dst, src, type_size(n->ty),
+                        type_is_volatile(n->ty));
             return;
         }
         if (n->init) {

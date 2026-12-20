@@ -1,7 +1,6 @@
 # xcc native preprocessor
 
-> **Work in progress:** this subsystem is the production input path for xcc,
-> but much of C89 preprocessing is not implemented yet. Unsupported directives
+> This subsystem is the production input path for xcc. Unsupported directives
 > and macro forms are rejected rather than ignored or miscompiled.
 
 ## Status
@@ -21,12 +20,12 @@
 | `#undef` and null directives | implemented |
 | function-like macros and stringification with `#` | implemented |
 | `#if`, `#ifdef`, `#ifndef`, `#elif`, `#else`, `#endif` | implemented |
-| `#include` and `-I` include search paths | implemented |
+| `#include` and `-I` include search paths | experimental |
 | `#error` | implemented |
 | `#pragma` recognition; unknown pragmas ignored | implemented |
 | `#pragma once` | implemented xcc extension |
 | `#pragma message` | implemented xcc extension |
-| `#line` | not implemented |
+| `#line` | implemented |
 | `__LINE__`, `__FILE__`, `__DATE__`, `__TIME__`, `__STDC__`, `__XCC__` | implemented |
 | `-D` and `-U` command-line macro actions | implemented |
 | marker-free `-E` preprocessing-only output | implemented |
@@ -113,8 +112,7 @@ later C revisions remain outside the current C89 scope.
 `-E` bypasses the C parser, semantic analysis, and code generator. It writes a
 normalized, marker-free C token stream to stdout or `-o`, conservatively
 separating every non-newline token so expansion boundaries cannot accidentally
-form a different token. The output can be piped to gcc or back into xcc. Source
-line markers are deferred until standard `#line` handling exists.
+form a different token. The output can be piped to gcc or back into xcc. `#line` directives are applied, and the output carries no line markers.
 
 All input is retained for the compilation lifetime. Token locations identify
 their source file, including nested headers, without a mutable global filename.

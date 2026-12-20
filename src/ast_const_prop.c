@@ -1,4 +1,9 @@
 /* SPDX-License-Identifier: MIT */
+
+/* ast_const_prop.c - AST-level constant propagation for scalar locals.
+ *
+ * Tracks locals with a known constant value and drops those bindings at
+ * control-flow joins such as if, loops, switch, and labels. */
 #include "ast_const_prop.h"
 
 #include "ast_const_fold.h"

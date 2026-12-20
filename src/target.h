@@ -2,7 +2,7 @@
 #ifndef XCC_TARGET_H
 #define XCC_TARGET_H
 
-/* Target abstraction seam (D3/D4/D15). Register allocation and lowering
+/* Target abstraction seam. Register allocation and lowering
  * reference only integer physical-register ids and this descriptor — never
  * AT&T register-name strings. */
 
@@ -74,14 +74,15 @@ enum {
 extern const TargetDesc X86_SYSV;
 
 /*
- * Adding a new target (D15)
- * -------------------------
+ * Adding a new target
+ * -------------------
  * 1. Add a TargetDesc in emit_<arch>.c (reg names, alloc pool, ABI masks).
  * 2. Wire codegen.c to pick the descriptor (today: always X86_SYSV).
  * 3. Implement emit_<arch>.c: prologue/epilogue, spill/reload, each LIR op.
  * 4. Lowering (lower.c) and liveness/regalloc use only TargetDesc + integer
  *    phys ids — no AT&T/asm strings outside emit_*.
- * 5. Run `rg -n '%r[a-z0-9]+' src/ | grep -v _x86` — must be empty.
+ * 5. Run `rg -n '%r[a-z0-9]+' src/ | grep -v _x86` — must be empty
+ *    apart from parser.y's `%right` line and a comment in lower.c.
  */
 
 #endif /* XCC_TARGET_H */

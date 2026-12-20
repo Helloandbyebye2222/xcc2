@@ -1,4 +1,9 @@
 /* SPDX-License-Identifier: MIT */
+
+/* lir_dom.c - Dominator tree computation.
+ *
+ * Computes reverse postorder and immediate dominators for a LIR function,
+ * used by mem2reg and loop-invariant code motion. */
 #include "lir_dom.h"
 
 #include "arena.h"

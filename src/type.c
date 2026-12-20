@@ -407,7 +407,7 @@ static int type_cast_member_ty_ok(Type *ty)
 }
 
 /* C89 3.3.4: cast target may be void, scalar, or a struct whose members are
- * scalars or arrays of scalars only (B11 / D16). */
+ * scalars or arrays of scalars only. */
 int type_cast_target_ok(Type *ty)
 {
     ty = type_unqualified(ty);
@@ -1070,4 +1070,5 @@ const char *type_func_sig(Type *ty)
     return buf;
 }
 
-/* UNDEFER: -Wsign-compare / narrowing unsigned-to-signed assignment warnings. */
+/* Not implemented: -Wsign-compare and narrowing warnings for
+ * unsigned-to-signed assignment. */

@@ -1,4 +1,9 @@
 /* SPDX-License-Identifier: MIT */
+
+/* emit_x86.c - LIR to x86-64 AT&T assembly.
+ *
+ * The only place that knows x86 instruction forms and register names.
+ * Consumes register-allocated LIR; spill and reload code is generated here. */
 #include "target.h"
 #include "lir.h"
 #include "regalloc.h"
@@ -867,7 +872,8 @@ static int emit_i32_conversion_to_phys(EmitCtx *c, const Instr *ins, int dst)
     return 1;
 }
 
-#if 0 /* Emitter support for LIR `add/sub [fp+off], $imm` (see lower.c). */
+#if 0 /* Disabled with the in-place stack update in lower.c (see the note there):
+       emitter support for LIR `add/sub [fp+off], $imm`. */
 static int is_fp_mem_imm_update(const Instr *ins)
 {
     return ins->dst == LIR_NO_VREG &&

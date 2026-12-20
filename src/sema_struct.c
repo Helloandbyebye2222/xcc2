@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MIT */
+
+/* sema_struct.c - Struct and union tag scopes and layout. */
 #include "sema_struct.h"
 #include "sema_enum.h"
 #include "diag.h"

@@ -1,10 +1,16 @@
 /* SPDX-License-Identifier: MIT */
+
+/* lir_mem2reg.c - Promotion of stack slots to SSA values.
+ *
+ * Rewrites eligible locals into vregs with phi nodes. Address-taken,
+ * volatile, and narrow integer objects stay in memory. */
 #include "lir_mem2reg.h"
 
 #include "arena.h"
 #include "diag.h"
 #include "lir_dom.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 typedef struct {
@@ -17,10 +23,29 @@ typedef struct {
     int seed;
 } PromoteSlot;
 
+/* Offset lookup over a function's frame objects, built once per function so
+ * that the per-instruction queries below do not scan every slot. `hash` maps
+ * an exact offset to the first slot at it (position + 1); `sorted` orders all
+ * slots by start offset for "which slots contain this offset" queries. */
+typedef struct {
+    long off;
+    int slot;
+} SlotStart;
+
+typedef struct {
+    PromoteSlot *slots;
+    int nslots;
+    int *hash;
+    size_t cap;         /* power of two, at least twice nslots */
+    SlotStart *sorted;
+    long max_size;
+} SlotIndex;
+
 typedef struct {
     LirFn *fn;
     const LirDom *dom;
     PromoteSlot *slots;
+    const SlotIndex *index;
     int nslots;
     int *phi_vreg;
     int *current;
@@ -36,7 +61,8 @@ static int direct_frame_operand(Operand operand, long *offset)
     return 1;
 }
 
-#if 0 /* mem2reg rewrite for in-place fp updates; paired with lower emit path. */
+#if 0 /* Disabled with the in-place stack update in lower.c (see the note there):
+       mem2reg handling for such updates. */
 static int is_fp_imm_mem_update(const Instr *ins)
 {
     return ins->dst == LIR_NO_VREG &&
@@ -48,11 +74,67 @@ static int is_fp_imm_mem_update(const Instr *ins)
 }
 #endif
 
-static int slot_at_offset(PromoteSlot *slots, int nslots, long offset)
+static size_t offset_hash(long offset)
 {
+    unsigned long x = (unsigned long)offset;
+
+    x ^= x >> 17;
+    x *= 0x9e3779b97f4a7c15UL;
+    x ^= x >> 29;
+    return (size_t)x;
+}
+
+static int slot_start_cmp(const void *pa, const void *pb)
+{
+    const SlotStart *a = pa;
+    const SlotStart *b = pb;
+
+    if (a->off != b->off)
+        return a->off < b->off ? -1 : 1;
+    return a->slot - b->slot;
+}
+
+/* `slots[].frame` must be set. */
+static void slot_index_build(SlotIndex *ix, PromoteSlot *slots, int nslots)
+{
+    size_t cap = 16;
+
+    while (cap < (size_t)nslots * 2)
+        cap *= 2;
+    ix->slots = slots;
+    ix->nslots = nslots;
+    ix->cap = cap;
+    ix->hash = arena_alloc_zeroed(cap * sizeof(*ix->hash));
+    ix->sorted = arena_alloc((size_t)nslots * sizeof(*ix->sorted));
+    ix->max_size = 0;
     for (int s = 0; s < nslots; s++) {
-        if (slots[s].frame->offset == offset)
-            return s;
+        long off = slots[s].frame->offset;
+        size_t i = offset_hash(off) & (cap - 1);
+
+        while (ix->hash[i] && slots[ix->hash[i] - 1].frame->offset != off)
+            i = (i + 1) & (cap - 1);
+        if (!ix->hash[i])               /* first slot at an offset wins */
+            ix->hash[i] = s + 1;
+        ix->sorted[s].off = off;
+        ix->sorted[s].slot = s;
+        if (slots[s].frame->size > ix->max_size)
+            ix->max_size = slots[s].frame->size;
+    }
+    qsort(ix->sorted, (size_t)nslots, sizeof(*ix->sorted), slot_start_cmp);
+}
+
+/* First slot whose object starts at exactly `offset`, or -1. */
+static int slot_at_offset(const SlotIndex *ix, long offset)
+{
+    size_t i;
+
+    if (!ix->nslots)
+        return -1;
+    i = offset_hash(offset) & (ix->cap - 1);
+    while (ix->hash[i]) {
+        if (ix->slots[ix->hash[i] - 1].frame->offset == offset)
+            return ix->hash[i] - 1;
+        i = (i + 1) & (ix->cap - 1);
     }
     return -1;
 }
@@ -67,12 +149,31 @@ static int operand_overlaps_slot(Operand operand, const PromoteSlot *slot)
            offset >= start && offset < end;
 }
 
-static void disqualify_operand_uses(PromoteSlot *slots, int nslots,
-                                    Operand operand)
+/* Mark every slot whose object contains the operand's frame address as not
+ * promotable. Only direct frame operands can touch a slot. */
+static void disqualify_operand_uses(const SlotIndex *ix, Operand operand)
 {
-    for (int s = 0; s < nslots; s++) {
-        if (slots[s].eligible && operand_overlaps_slot(operand, &slots[s]))
-            slots[s].eligible = 0;
+    long offset;
+    int lo = 0;
+    int hi = ix->nslots;
+
+    if (!direct_frame_operand(operand, &offset))
+        return;
+    while (lo < hi) {                   /* first entry starting after offset */
+        int mid = lo + (hi - lo) / 2;
+
+        if (ix->sorted[mid].off <= offset)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    for (int i = lo - 1; i >= 0; i--) {
+        PromoteSlot *slot = &ix->slots[ix->sorted[i].slot];
+
+        if (ix->sorted[i].off + ix->max_size <= offset)
+            break;                      /* no earlier object can reach it */
+        if (slot->eligible && operand_overlaps_slot(operand, slot))
+            slot->eligible = 0;
     }
 }
 
@@ -96,7 +197,7 @@ static void record_slot_type(const LirFn *fn, PromoteSlot *slot, int vreg)
 }
 
 static void find_promotable_slots(LirFn *fn, const LirDom *dom,
-                                  PromoteSlot *slots)
+                                  PromoteSlot *slots, const SlotIndex *ix)
 {
     int nslots = fn->nframe_locals;
 
@@ -118,7 +219,7 @@ static void find_promotable_slots(LirFn *fn, const LirDom *dom,
             Instr *ins = &block->instrs[i];
             long offset;
             int slot = direct_frame_operand(ins->a, &offset)
-                       ? slot_at_offset(slots, nslots, offset) : -1;
+                       ? slot_at_offset(ix, offset) : -1;
 
             if ((ins->op == LIR_LOAD || ins->op == LIR_STORE) && slot >= 0 &&
                 slots[slot].eligible) {
@@ -151,16 +252,16 @@ static void find_promotable_slots(LirFn *fn, const LirDom *dom,
             }
 #endif
 
-            disqualify_operand_uses(slots, nslots, ins->a);
-            disqualify_operand_uses(slots, nslots, ins->b);
+            disqualify_operand_uses(ix, ins->a);
+            disqualify_operand_uses(ix, ins->b);
             if (ins->op == LIR_CALL) {
                 for (int a = 0; a < ins->nargs; a++)
-                    disqualify_operand_uses(slots, nslots, ins->call_args[a]);
+                    disqualify_operand_uses(ix, ins->call_args[a]);
             }
         }
 
-        disqualify_operand_uses(slots, nslots, block->term.a);
-        disqualify_operand_uses(slots, nslots, block->term.b);
+        disqualify_operand_uses(ix, block->term.a);
+        disqualify_operand_uses(ix, block->term.b);
     }
 
     for (int s = 0; s < nslots; s++) {
@@ -225,7 +326,7 @@ static void insert_seed_loads(LirFn *fn, PromoteSlot *slots, int nslots)
     entry->cap = entry->ninstr;
 }
 
-static int instruction_slot(const Instr *ins, PromoteSlot *slots, int nslots)
+static int instruction_slot(const Instr *ins, const SlotIndex *ix)
 {
     long offset;
     int slot;
@@ -234,39 +335,49 @@ static int instruction_slot(const Instr *ins, PromoteSlot *slots, int nslots)
         return -1;
     if (!direct_frame_operand(ins->a, &offset))
         return -1;
-    slot = slot_at_offset(slots, nslots, offset);
-    return slot >= 0 && slots[slot].eligible ? slot : -1;
+    slot = slot_at_offset(ix, offset);
+    return slot >= 0 && ix->slots[slot].eligible ? slot : -1;
 }
 
-static void place_phis(LirFn *fn, const LirDom *dom, PromoteSlot *slots,
-                       int nslots, int *phi_vreg)
+static void place_phis(LirFn *fn, const LirDom *dom, const SlotIndex *ix,
+                       int *phi_vreg)
 {
+    PromoteSlot *slots = ix->slots;
+    int nslots = ix->nslots;
     int nblocks = fn->nblocks;
+    unsigned char *defs;
+    unsigned char *queued;
+    int *work;
 
+    /* One sweep finds which blocks store to which slot (defs[s][b]). */
+    defs = arena_alloc_zeroed((size_t)nslots * (size_t)nblocks);
+    for (int b = 0; b < nblocks; b++) {
+        LirBlock *block = &fn->blocks[b];
+
+        if (!dom->reachable[b])
+            continue;
+        for (int i = 0; i < block->ninstr; i++) {
+            int s;
+
+            if (block->instrs[i].op != LIR_STORE)
+                continue;
+            s = instruction_slot(&block->instrs[i], ix);
+            if (s >= 0)
+                defs[(size_t)s * (size_t)nblocks + (size_t)b] = 1;
+        }
+    }
+
+    queued = arena_alloc((size_t)nblocks);
+    work = arena_alloc((size_t)nblocks * sizeof(*work));
     for (int s = 0; s < nslots; s++) {
-        unsigned char *defs;
-        unsigned char *queued;
-        int *work;
+        const unsigned char *slot_defs = &defs[(size_t)s * (size_t)nblocks];
         int nwork = 0;
 
         if (!slots[s].eligible)
             continue;
-        defs = arena_alloc_zeroed((size_t)nblocks);
-        queued = arena_alloc_zeroed((size_t)nblocks);
-        work = arena_alloc((size_t)nblocks * sizeof(*work));
+        memset(queued, 0, (size_t)nblocks);
         for (int b = 0; b < nblocks; b++) {
-            LirBlock *block = &fn->blocks[b];
-
-            if (!dom->reachable[b])
-                continue;
-            for (int i = 0; i < block->ninstr; i++) {
-                if (block->instrs[i].op == LIR_STORE &&
-                    instruction_slot(&block->instrs[i], slots, nslots) == s) {
-                    defs[b] = 1;
-                    break;
-                }
-            }
-            if (defs[b]) {
+            if (slot_defs[b]) {
                 queued[b] = 1;
                 work[nwork++] = b;
             }
@@ -373,7 +484,7 @@ static void rename_block(RenameCtx *ctx, int block_id)
         long offset;
         if (is_fp_imm_mem_update(&ins) &&
             direct_frame_operand(ins.a, &offset)) {
-            slot = slot_at_offset(ctx->slots, ctx->nslots, offset);
+            slot = slot_at_offset(ctx->index, offset);
             if (slot >= 0 && ctx->slots[slot].eligible) {
                 int cur = resolve_alias(ctx->alias, ctx->current[slot]);
                 int neu = lir_new_vreg(ctx->fn);
@@ -386,7 +497,7 @@ static void rename_block(RenameCtx *ctx, int block_id)
             }
         }
 #endif
-        slot = instruction_slot(&ins, ctx->slots, ctx->nslots);
+        slot = instruction_slot(&ins, ctx->index);
         if (slot >= 0 && ins.op == LIR_LOAD &&
             ins.dst != ctx->slots[slot].seed) {
             ctx->alias[ins.dst] = resolve_alias(ctx->alias, ctx->current[slot]);
@@ -463,6 +574,7 @@ int lir_promote_memory_to_registers(LirFn *fn)
 {
     LirDom dom;
     PromoteSlot *slots;
+    SlotIndex index;
     int *phi_vreg;
     RenameCtx rename;
     int nslots = fn->nframe_locals;
@@ -474,7 +586,10 @@ int lir_promote_memory_to_registers(LirFn *fn)
 
     lir_dom_compute(fn, &dom);
     slots = arena_alloc_zeroed((size_t)nslots * sizeof(*slots));
-    find_promotable_slots(fn, &dom, slots);
+    for (int s = 0; s < nslots; s++)
+        slots[s].frame = &fn->frame_locals[s];
+    slot_index_build(&index, slots, nslots);
+    find_promotable_slots(fn, &dom, slots, &index);
     if (count_eligible(slots, nslots) == 0)
         return 0;
 
@@ -483,12 +598,13 @@ int lir_promote_memory_to_registers(LirFn *fn)
                            sizeof(*phi_vreg));
     for (int i = 0; i < nslots * fn->nblocks; i++)
         phi_vreg[i] = LIR_NO_VREG;
-    place_phis(fn, &dom, slots, nslots, phi_vreg);
+    place_phis(fn, &dom, &index, phi_vreg);
 
     rename = (RenameCtx){
         .fn = fn,
         .dom = &dom,
         .slots = slots,
+        .index = &index,
         .nslots = nslots,
         .phi_vreg = phi_vreg,
         .current = arena_alloc((size_t)nslots * sizeof(*rename.current)),

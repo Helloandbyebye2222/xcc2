@@ -1,4 +1,9 @@
 /* SPDX-License-Identifier: MIT */
+
+/* sema_functab.c - Function and global entity table.
+ *
+ * Merges repeated declarations and definitions, reporting redefinition and
+ * conflicting-type errors. */
 #include "sema_functab.h"
 #include "diag.h"
 

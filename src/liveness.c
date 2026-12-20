@@ -1,4 +1,9 @@
 /* SPDX-License-Identifier: MIT */
+
+/* liveness.c - Liveness analysis.
+ *
+ * Builds segmented live ranges, use/definition positions, and loop-weighted
+ * spill costs for the register allocator. */
 #include "liveness.h"
 #include "arena.h"
 #include "diag.h"

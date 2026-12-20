@@ -1,4 +1,9 @@
 /* SPDX-License-Identifier: MIT */
+
+/* main.c - Compiler driver and command-line interface.
+ *
+ * Parses options, preprocesses and compiles each translation unit, and in
+ * driver mode runs ${CC:-cc} to assemble and link. */
 #define _POSIX_C_SOURCE 200809L
 #include <errno.h>
 #include <stdio.h>

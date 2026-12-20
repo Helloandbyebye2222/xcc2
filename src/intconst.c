@@ -1,4 +1,9 @@
 /* SPDX-License-Identifier: MIT */
+
+/* intconst.c - Integer constant arithmetic with C89 typing.
+ *
+ * One evaluator shared by the parser, sema, enumerators, struct layout, and
+ * the AST optimizer, so constant expressions fold the same way everywhere. */
 #include "intconst.h"
 
 #include <limits.h>
@@ -376,4 +381,5 @@ int int_const_eval(Node *expr, IntConstLookupFn lookup,
     }
 }
 
-/* UNDEFER: reject unsigned constant overflow past unsigned long range. */
+/* Not implemented: rejecting unsigned constant overflow past the
+ * unsigned long range. */

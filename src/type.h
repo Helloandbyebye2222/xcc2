@@ -2,7 +2,7 @@
 #ifndef XCC_TYPE_H
 #define XCC_TYPE_H
 
-/* The semantic type representation for xcc 0.0.1.3.
+/* The semantic type representation.
  *
  * Types live in sema's conceptual space: the parser builds them from syntax
  * and attaches them to AST nodes, sema checks them, and codegen asks them how

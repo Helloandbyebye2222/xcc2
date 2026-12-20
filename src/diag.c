@@ -1,4 +1,9 @@
 /* SPDX-License-Identifier: MIT */
+
+/* diag.c - Diagnostics: errors, warnings, notes, and the -W flag catalog.
+ *
+ * Prints file:line:col messages with source carets and optional ANSI color,
+ * and tracks which warnings are enabled or promoted by -Werror. */
 #include "diag.h"
 #include "source.h"
 
