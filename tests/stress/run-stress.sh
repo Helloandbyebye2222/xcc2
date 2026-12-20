@@ -17,10 +17,9 @@
 # Sanitizer builds reserve huge address ranges: set it to "unlimited" there.
 #
 # XCC_STRESS_SKIP="case ..." skips the named cases. make sanitize skips
-# block_nest: ast_const_prop.c keeps a 1024-entry snapshot on the C stack per
-# nested statement, so ASan frames overflow the stack at about 200 nested
-# blocks, and the normal build segfaults at about 2000 (no diagnostic).
-# Not implemented: smaller const-prop frames and a depth guard (plan B5).
+# block_nest_deep: lower_stmt has a ~9.5 KB frame under ASan, so about 1000
+# nested blocks overflow the 8 MB stack. Const-prop no longer contributes
+# (B5a); a depth guard or smaller lower frames are plan B5b.
 #
 # Usage: tests/stress/run-stress.sh [case ...]    (XCC overrides ./xcc)
 set -u
@@ -41,6 +40,8 @@ struct_nest:pass
 struct_access:pass
 struct_dag:pass
 block_nest:pass
+block_nest_deep:pass
+const_binds:pass
 struct_tags:pass
 enum_tags:pass
 "

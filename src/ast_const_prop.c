@@ -7,63 +7,85 @@
 #include "ast_const_prop.h"
 
 #include "ast_const_fold.h"
+#include "pool.h"
 #include "type.h"
 
 #include <string.h>
-
-#define MAX_BINDS 1024
 
 typedef struct {
     int offset;
     long val;
 } Bind;
 
-static Bind binds[MAX_BINDS];
-static int nbinds;
+/* Live bindings, plus a stack of saved copies for control-flow joins. Both
+ * are pools, so neither has a fixed capacity and nothing large sits on the C
+ * stack. The saved stack is truncated back by bind_snap_drop(). */
+static Pool binds;
+static Pool saved;
+static int pools_ready;
 static int scope_start;
 
 typedef struct {
-    Bind snap[MAX_BINDS];
-    int n;
+    size_t base; /* first entry of this snapshot in `saved` */
+    size_t n;    /* live bindings when it was taken */
     int scope;
 } BindSnap;
 
+#define NBINDS ((int)pool_count(&binds))
+#define BIND(i) ((Bind *)pool_at(&binds, (size_t)(i)))
+
 static void bind_snapshot(BindSnap *s)
 {
-    s->n = nbinds;
+    s->base = pool_count(&saved);
+    s->n = pool_count(&binds);
     s->scope = scope_start;
-    memcpy(s->snap, binds, sizeof(Bind) * (size_t)nbinds);
+    for (size_t i = 0; i < s->n; i++)
+        *(Bind *)pool_push(&saved) = *(Bind *)pool_at(&binds, i);
 }
 
+/* Reinstate the snapshot. It stays on the saved stack so it can be restored
+ * again (ND_IF restores after each arm); bind_snap_drop() releases it. */
 static void bind_restore(const BindSnap *s)
 {
-    nbinds = s->n;
+    pool_truncate(&binds, 0);
+    for (size_t i = 0; i < s->n; i++)
+        *(Bind *)pool_push(&binds) = *(Bind *)pool_at(&saved, s->base + i);
     scope_start = s->scope;
-    memcpy(binds, s->snap, sizeof(Bind) * (size_t)s->n);
+}
+
+static void bind_snap_drop(const BindSnap *s)
+{
+    pool_truncate(&saved, s->base);
 }
 
 static void bind_clear(void)
 {
-    nbinds = 0;
+    if (!pools_ready) {
+        pool_init(&binds, sizeof(Bind));
+        pool_init(&saved, sizeof(Bind));
+        pools_ready = 1;
+    }
+    pool_truncate(&binds, 0);
+    pool_truncate(&saved, 0);
     scope_start = 0;
 }
 
 static void bind_enter_scope(void)
 {
-    scope_start = nbinds;
+    scope_start = NBINDS;
 }
 
 static void bind_leave_scope(void)
 {
-    nbinds = scope_start;
+    pool_truncate(&binds, (size_t)scope_start);
 }
 
 static void bind_clear_offset(int offset)
 {
-    for (int i = 0; i < nbinds; i++) {
-        if (binds[i].offset == offset) {
-            binds[i] = binds[nbinds - 1];
-            nbinds--;
+    for (int i = 0; i < NBINDS; i++) {
+        if (BIND(i)->offset == offset) {
+            *BIND(i) = *BIND(NBINDS - 1);
+            pool_truncate(&binds, (size_t)NBINDS - 1);
             return;
         }
     }
@@ -71,19 +93,19 @@ static void bind_clear_offset(int offset)
 
 static void bind_set(int offset, long val)
 {
+    Bind *b;
+
     bind_clear_offset(offset);
-    if (nbinds >= MAX_BINDS)
-        return;
-    binds[nbinds].offset = offset;
-    binds[nbinds].val = val;
-    nbinds++;
+    b = pool_push(&binds);
+    b->offset = offset;
+    b->val = val;
 }
 
 static int bind_get(int offset, long *out)
 {
-    for (int i = nbinds - 1; i >= 0; i--) {
-        if (binds[i].offset == offset) {
-            *out = binds[i].val;
+    for (int i = NBINDS - 1; i >= 0; i--) {
+        if (BIND(i)->offset == offset) {
+            *out = BIND(i)->val;
             return 1;
         }
     }
@@ -116,7 +138,7 @@ static int prop_expr_list(Node **head, int allow_subst)
 
 static void invalidate_all_binds(void)
 {
-    nbinds = 0;
+    pool_truncate(&binds, 0);
 }
 
 static void invalidate_assigned_in_expr(Node *n)
@@ -475,6 +497,7 @@ static int prop_stmt(Node *s)
         bind_restore(&snap);
         changed |= prop_stmt(s->else_body);
         bind_restore(&snap);
+        bind_snap_drop(&snap);
         invalidate_assigned_in_stmt(s->then_body);
         invalidate_assigned_in_stmt(s->else_body);
         return changed;
@@ -490,6 +513,7 @@ static int prop_stmt(Node *s)
             changed |= prop_stmt_loop(s->then_body);
             bind_leave_scope();
             bind_restore(&snap);
+            bind_snap_drop(&snap);
         }
         invalidate_assigned_in_stmt(s);
         return changed;
@@ -505,6 +529,7 @@ static int prop_stmt(Node *s)
             changed |= prop_stmt_loop(s->then_body);
             bind_leave_scope();
             bind_restore(&snap);
+            bind_snap_drop(&snap);
         }
         invalidate_assigned_in_stmt(s);
         return changed;
@@ -518,6 +543,7 @@ static int prop_stmt(Node *s)
             changed |= prop_stmt_loop(s->then_body);
             bind_leave_scope();
             bind_restore(&snap);
+            bind_snap_drop(&snap);
         }
         invalidate_assigned_in_stmt(s->then_body);
         return changed;

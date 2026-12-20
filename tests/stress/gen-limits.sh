@@ -19,7 +19,9 @@ case "$case_name" in
     struct_nest)    n=${2:-1000} ;;   # nested struct depth (old limit 6)
     struct_access)  n=${2:-5000} ;;   # store to and sum every member of one struct
     struct_dag)     n=${2:-28} ;;     # each level nests the previous one twice
-    block_nest)     n=${2:-500} ;;    # nested blocks (old limit 256)
+    block_nest)     n=${2:-800} ;;    # nested blocks (old limit 256)
+    block_nest_deep) n=${2:-3000} ;;  # const-prop crashed near 2000 (fixed in B5a)
+    const_binds)    n=${2:-5000} ;;   # live constant bindings in const-prop (old limit 1024)
     struct_tags)    n=${2:-5000} ;;   # struct tags (old limit 256)
     enum_tags)      n=${2:-5000} ;;   # enum tags (old limit 256)
     *) echo "gen-limits: unknown case '$case_name'" >&2; exit 2 ;;
@@ -127,7 +129,7 @@ struct_dag)
         print "    return 0;";
         print "}";
     }' ;;
-block_nest)
+block_nest|block_nest_deep)
     awk -v n="$n" 'BEGIN {
         print "int main(void)";
         print "{";
@@ -139,6 +141,23 @@ block_nest)
         }
         for (i = 0; i < n; i++) print "    }";
         printf "    return s == %d ? 0 : 1;\n", n * (n - 1) / 2;
+        print "}";
+    }' ;;
+const_binds)
+    awk -v n="$n" 'BEGIN {
+        print "int main(void)";
+        print "{";
+        print "    long sum = 0;";
+        for (i = 0; i < n; i++) printf "    int c%d = %d;\n", i, i + 1;
+        print "    if (sum == 0) {";
+        for (i = 0; i < n; i += 2) printf "        c%d = %d;\n", i, i + 7;
+        print "    } else {";
+        for (i = 1; i < n; i += 2) printf "        c%d = %d;\n", i, i + 9;
+        print "    }";
+        for (i = 0; i < n; i++) printf "    sum += c%d;\n", i;
+        s = 0;
+        for (i = 0; i < n; i++) s += (i % 2 == 0) ? i + 7 : i + 1;
+        printf "    return sum == %d ? 0 : 1;\n", s;
         print "}";
     }' ;;
 struct_tags)
