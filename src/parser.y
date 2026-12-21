@@ -170,6 +170,7 @@ toplevel:
     declaration_specifiers declarator function_body_scope_start
         {
             ParamClause *pc = declarator_function_params($2);
+            struct_tag_rebind(pc ? pc->tags : NULL);
             for (Enumerator *c = pc ? pc->constants : NULL; c; c = c->next)
                 typedef_bind_enum_const(c->name, c->val, c->loc);
             for (Param *p = pc ? pc->head : NULL; p; p = p->next)
@@ -565,6 +566,7 @@ direct_declarator:
         { $$ = declarator_add_dim($1, NULL, declarator_was_paren($1)); }
   | direct_declarator '(' param_scope_start param_clause ')'
         { (void)$3; $4->constants = typedef_scope_constants();
+          $4->tags = struct_tag_scope_tags();
           typedef_leave_scope(); struct_tag_leave_scope();
           $$ = declarator_func($1, $4); }
   ;

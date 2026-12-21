@@ -7,8 +7,6 @@
 /* C89 enum tags (3.5.2.3) and enumerator constants (3.5.2.2).
  * Enumerators are int constants living in the ordinary identifier namespace. */
 
-void enum_reset(void);
-
 /* `enum Tag` with no body: look up an existing tag or create an incomplete one. */
 Type *enum_tag_forward(char *tag, SourceLoc loc);
 

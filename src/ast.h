@@ -234,6 +234,7 @@ struct Enumerator {
     Enumerator *last;   /* list head only: current tail, for O(1) append */
 };
 
+typedef struct ScopeTag ScopeTag;   /* sema_struct.c */
 typedef struct Param Param;
 struct Param {
     char *name;
@@ -258,6 +259,7 @@ struct ParamClause {
     int prototyped;
     int variadic;
     Enumerator *constants; /* declared inside this parameter list */
+    ScopeTag *tags;        /* likewise */
 };
 
 typedef struct {

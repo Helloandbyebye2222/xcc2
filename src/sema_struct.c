@@ -19,7 +19,7 @@ typedef struct {
     char *tag;
     Type *ty;
     SourceLoc loc;
-    int is_union;   /* struct and union share one tag namespace (C89 3.1.2.3) */
+    TagKind kind;   /* all tags share one namespace (C89 3.1.2.3) */
     size_t index;   /* position in `tags`; scope starts are such positions */
 } StructTagEntry;
 
@@ -30,6 +30,15 @@ static Pool tags;
 static Pool scopes;
 static SymTab tag_index;
 static int tables_ready;
+
+/* A tag declared in a parameter list, to be re-bound in the function body. */
+struct ScopeTag {
+    char *tag;
+    Type *ty;
+    SourceLoc loc;
+    TagKind kind;
+    ScopeTag *next;
+};
 
 static void struct_tables_init(void)
 {
@@ -84,7 +93,7 @@ static Type *struct_type_new(char *tag, int is_union)
     return t;
 }
 
-static void struct_tag_register(char *tag, Type *ty, int is_union, SourceLoc loc)
+void struct_tag_register(char *tag, Type *ty, TagKind kind, SourceLoc loc)
 {
     StructTagEntry *e;
 
@@ -94,14 +103,14 @@ static void struct_tag_register(char *tag, Type *ty, int is_union, SourceLoc loc
     e->tag = tag;
     e->ty = ty;
     e->loc = loc;
-    e->is_union = is_union;
+    e->kind = kind;
     e->index = pool_count(&tags) - 1;
     symtab_bind(&tag_index, tag, e);
 }
 
 /* Return the existing entry for `tag`, or NULL. Reports a kind mismatch
- * (`struct S` vs `union S`) since both share the tag namespace. */
-static StructTagEntry *struct_tag_entry(const char *tag, int is_union,
+ * (`struct S` vs `union S` or `enum S`) since all share the tag namespace. */
+static StructTagEntry *struct_tag_entry(const char *tag, TagKind kind,
                                         SourceLoc loc, int current_scope_only,
                                         int *mismatch)
 {
@@ -120,7 +129,7 @@ static StructTagEntry *struct_tag_entry(const char *tag, int is_union,
     e = symtab_lookup(&tag_index, tag);
     if (!e || e->index < first)
         return NULL;
-    if (e->is_union != is_union) {
+    if (e->kind != kind) {
         diag_error_at(loc,
                       "use of '%s' with tag type that does not match "
                       "previous declaration", tag);
@@ -255,16 +264,53 @@ static int members_compatible(Member *a, int na, Member *b, int nb)
     return 1;
 }
 
+Type *struct_tag_find(const char *tag, TagKind kind, SourceLoc loc,
+                      int current_scope_only, int *mismatch)
+{
+    StructTagEntry *e = struct_tag_entry(tag, kind, loc, current_scope_only,
+                                         mismatch);
+
+    return e ? e->ty : NULL;
+}
+
+ScopeTag *struct_tag_scope_tags(void)
+{
+    ScopeTag *list = NULL;
+    size_t first;
+
+    if (!tables_ready || pool_count(&scopes) == 0)
+        return NULL;
+    first = *(size_t *)pool_at(&scopes, pool_count(&scopes) - 1);
+    for (size_t i = pool_count(&tags); i > first; i--) {
+        StructTagEntry *e = pool_at(&tags, i - 1);
+        ScopeTag *t = arena_alloc(sizeof(*t));
+
+        *t = (ScopeTag){ e->tag, e->ty, e->loc, e->kind, list };
+        list = t;
+    }
+    return list;
+}
+
+void struct_tag_rebind(const ScopeTag *list)
+{
+    for (; list; list = list->next)
+        struct_tag_register(list->tag, list->ty, list->kind, list->loc);
+}
+
 static Type *record_tag_forward(char *tag, int is_union, SourceLoc loc)
 {
-    StructTagEntry *e = struct_tag_entry(tag, is_union, loc, 0, NULL);
+    TagKind kind = is_union ? TAG_UNION : TAG_STRUCT;
+    int mismatch = 0;
+    StructTagEntry *e = struct_tag_entry(tag, kind, loc, 0, &mismatch);
     Type *ty;
 
+    if (mismatch)
+        return struct_type_new(tag, is_union);
     if (e)
         return e->ty;
 
     ty = struct_type_new(tag, is_union);
-    struct_tag_register(tag, ty, is_union, loc);
+    struct_tag_register(tag, ty, kind, loc);
     return ty;
 }
 
@@ -273,7 +319,8 @@ static Type *record_tag_define(char *tag, StructField *fields, int is_union,
 {
     int mismatch = 0;
     StructTagEntry *e = tag
-                      ? struct_tag_entry(tag, is_union, loc, 1, &mismatch)
+                      ? struct_tag_entry(tag, is_union ? TAG_UNION : TAG_STRUCT,
+                                         loc, 1, &mismatch)
                       : NULL;
     Type *ty = (e && !mismatch) ? e->ty : NULL;
     const char *kw = is_union ? "union" : "struct";
@@ -311,8 +358,9 @@ static Type *record_tag_define(char *tag, StructField *fields, int is_union,
 
     if (!ty) {
         ty = struct_type_new(tag, is_union);
-        if (tag)
-            struct_tag_register(tag, ty, is_union, loc);
+        if (tag && !mismatch)
+            struct_tag_register(tag, ty, is_union ? TAG_UNION : TAG_STRUCT,
+                                loc);
     }
 
     ty->members = members;

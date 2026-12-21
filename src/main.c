@@ -20,7 +20,6 @@
 #include "sema.h"
 #include "sema_typedef.h"
 #include "sema_struct.h"
-#include "sema_enum.h"
 #include "ast_opt.h"
 #include "codegen.h"
 #include "arena.h"
@@ -144,7 +143,6 @@ static void reset_translation_unit(void)
     ast_const_prop_reset();
     typedef_reset();
     struct_tag_reset();
-    enum_reset();
 }
 
 static int compile_one(const char *inpath, const char *outpath,

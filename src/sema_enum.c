@@ -1,49 +1,11 @@
 /* SPDX-License-Identifier: MIT */
 
-/* sema_enum.c - Enumerator values and enum tags. */
+/* sema_enum.c - Enumerator values and enum tags (stored in sema_struct.c). */
 #include "sema_enum.h"
 #include "sema_typedef.h"
+#include "sema_struct.h"
 #include "diag.h"
-#include "arena.h"
 #include "intconst.h"
-#include "pool.h"
-#include "symtab.h"
-
-#include <string.h>
-
-typedef struct {
-    char *tag;
-    Type *ty;
-    SourceLoc loc;
-} EnumTagEntry;
-
-/* Enum tags are file-wide here (no per-scope pops). Enumeration constants live
- * with the other ordinary identifiers in sema_typedef.c. */
-static Pool tags;
-static SymTab tag_index;
-static int tables_ready;
-
-static void enum_tables_init(void)
-{
-    pool_init(&tags, sizeof(EnumTagEntry));
-    symtab_init(&tag_index);
-    tables_ready = 1;
-}
-
-void enum_reset(void)
-{
-    enum_tables_init();
-}
-
-static Type *enum_tag_lookup(const char *tag)
-{
-    EnumTagEntry *e;
-
-    if (!tables_ready)
-        return NULL;
-    e = symtab_lookup(&tag_index, tag);
-    return e ? e->ty : NULL;
-}
 
 void enum_const_declare(Enumerator *e, const Enumerator *prev)
 {
@@ -62,37 +24,34 @@ void enum_const_declare(Enumerator *e, const Enumerator *prev)
 
 Type *enum_tag_forward(char *tag, SourceLoc loc)
 {
-    Type *ty = enum_tag_lookup(tag);
-    EnumTagEntry *te;
+    int mismatch = 0;
+    Type *ty = struct_tag_find(tag, TAG_ENUM, loc, 0, &mismatch);
 
+    if (mismatch)
+        return type_enum(tag);
     if (ty)
         return ty;
 
     ty = type_enum(tag);
-    if (!tables_ready)
-        enum_tables_init();
-    te = pool_push(&tags);
-    te->tag = tag;
-    te->ty = ty;
-    te->loc = loc;
-    symtab_bind(&tag_index, tag, te);
+    struct_tag_register(tag, ty, TAG_ENUM, loc);
     return ty;
 }
 
 Type *enum_tag_define(char *tag, SourceLoc loc)
 {
-    Type *ty;
+    int mismatch = 0;
+    Type *ty = NULL;
 
-    if (tag) {
-        ty = enum_tag_lookup(tag);
-        if (ty && ty->is_complete) {
-            diag_error_at(loc, "redefinition of enum '%s'", tag);
-            return ty;
-        }
-        if (!ty)
-            ty = enum_tag_forward(tag, loc);
-    } else {
-        ty = type_enum(NULL);
+    if (tag)
+        ty = struct_tag_find(tag, TAG_ENUM, loc, 1, &mismatch);
+    if (ty && !mismatch && ty->is_complete) {
+        diag_error_at(loc, "redefinition of enum '%s'", tag);
+        return ty;
+    }
+    if (!ty || mismatch) {
+        ty = type_enum(tag);
+        if (tag && !mismatch)
+            struct_tag_register(tag, ty, TAG_ENUM, loc);
     }
 
     ty->is_complete = 1;

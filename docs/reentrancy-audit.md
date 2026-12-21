@@ -20,8 +20,7 @@ commit that moves it into the context (`XccCtx`).
 | `abi_sysv_amd64.o` | `abi_compat_mode` | `-fabi-compat=` option | C1 |
 | `sema_scope.o` | `scopes`, `locals`, `local_index`, `offset_index*`, `frame_locals`, `cur_offset`, `tables_ready` | block scopes and locals of the current function | C2 |
 | `sema_typedef.o` | `entries`, `name_index`, `scope_starts`, `cur_depth`, `tables_ready` | ordinary names (typedefs, enum constants) and their scopes | C2 |
-| `sema_struct.o` | `tags`, `tag_index`, `scopes`, `tables_ready` | struct and union tags | C2 |
-| `sema_enum.o` | `tags`, `tag_index`, `tables_ready` | enum tags | C2 |
+| `sema_struct.o` | `tags`, `tag_index`, `scopes`, `tables_ready` | struct, union and enum tags | C2 |
 | `sema_functab.o` | `funcs`, `func_index`, `tables_ready` | file-scope functions and objects | C2 |
 | `sema.o` | `cur_fn`, `cur_fname`, `cur_ret_ty`, `current_switch`, `function_labels`, `loop_depth`, `block_static_objects`, `block_static_tail`, `next_block_static_id` | "current function" state during semantic analysis | C2 |
 | `ast.o` | `g_typedef_decls`, `literal_head`, `literal_tail`, `next_literal_id` | typedef declarations seen, string literal list and ids | C3 |
