@@ -71,6 +71,7 @@ strings and register names belong only in `emit_*.c` (see `src/target.h`).
 ## Documentation
 
 - `README.md` is the overview and index. Details live in one place only:
+  `docs/language-support.md`, `docs/internals.md`, `docs/abi.md`,
   `docs/builtins.md`, `src/cpp/README.md`, `include/README.md`,
   `examples/README.md`, `repos/README.md`.
 - Update the matching document in the same commit as the behavior change.

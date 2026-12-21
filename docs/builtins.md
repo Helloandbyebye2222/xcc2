@@ -7,7 +7,7 @@ separate builtin surfaces:
 - predefined preprocessor macros such as `__LINE__` and `__XCC__`.
 
 Most user code should prefer the public macros in the implementation headers
-under `include/` and compile with `-Iinclude`. The direct `__builtin_*` forms
+under `include/`, which xcc searches automatically. The direct `__builtin_*` forms
 are documented here because they are part of xcc's accepted source language and
 are useful when writing low-level headers or tests.
 
@@ -33,13 +33,8 @@ ABI where that matters. The hosted headers use glibc-compatible layouts for
 `va_list` and `jmp_buf` so generated programs can link against the system C
 library.
 
-The implementation headers are not included automatically. Use:
-
-```sh
-./xcc -Iinclude program.c
-```
-
-or include the direct builtin names yourself in low-level code.
+xcc searches its implementation headers automatically, so including them is
+enough. Low-level code can also use the builtin names directly.
 
 ## Variadic builtins
 
@@ -422,8 +417,7 @@ Use these headers for the portable names:
 #include <math.h>   /* HUGE_VAL */
 ```
 
-Compile with `-Iinclude` so xcc finds its implementation headers before relying
-on host-system headers with incompatible compiler assumptions.
+Avoid mixing in host-system headers that assume a different compiler.
 
 ## Unsupported builtin families
 
