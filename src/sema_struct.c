@@ -2,7 +2,6 @@
 
 /* sema_struct.c - Struct and union tag scopes and layout. */
 #include "sema_struct.h"
-#include "sema_enum.h"
 #include "diag.h"
 #include "arena.h"
 #include "intconst.h"
@@ -132,20 +131,9 @@ static StructTagEntry *struct_tag_entry(const char *tag, int is_union,
     return e;
 }
 
-static int struct_ice_lookup(const char *name, long *out, Type **out_ty,
-                             void *ctx)
-{
-    (void)ctx;
-    if (!enum_const_lookup(name, out))
-        return 0;
-    if (out_ty)
-        *out_ty = type_int();
-    return 1;
-}
-
 static int ice_eval(Node *n, long *out)
 {
-    return int_const_eval(n, struct_ice_lookup, int_const_sizeof_type, NULL,
+    return int_const_eval(n, NULL, int_const_sizeof_type, NULL,
                           out, NULL);
 }
 

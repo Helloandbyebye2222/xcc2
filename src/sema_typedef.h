@@ -4,8 +4,9 @@
 
 #include "ast.h"
 
-/* typedef name environment: file scope + nested block scopes (parse + sema).
- * Typedef names live in the ordinary identifier namespace (C89 3.1.2.3). */
+/* The ordinary identifier namespace (C89 3.1.2.3) as the parser sees it: file
+ * scope + nested block scopes. Each name is a typedef, an enumeration constant
+ * or some other identifier that hides an outer one. */
 
 void typedef_reset(void);
 
@@ -17,6 +18,15 @@ void typedef_bind(char *name, Type *ty, SourceLoc loc);
 
 /* Record an ordinary identifier that hides an outer typedef name. */
 void typedef_hide_name(char *name, SourceLoc loc);
+
+/* Bind an enumeration constant in the current scope. */
+void typedef_bind_enum_const(char *name, long value, SourceLoc loc);
+
+/* Nonzero if `name` currently means an enumeration constant. */
+int typedef_enum_const(const char *name, long *out_value);
+
+/* Copy of the constants declared in the innermost scope. */
+Enumerator *typedef_scope_constants(void);
 
 /* Resolve a typedef name to its Type *, or NULL if not a typedef. */
 Type *typedef_lookup(const char *name);

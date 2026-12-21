@@ -8,7 +8,6 @@
 #include "arena.h"
 #include "diag.h"
 #include "intconst.h"
-#include "sema_enum.h"
 
 #include <limits.h>
 #include <math.h>
@@ -1177,17 +1176,6 @@ static int parse_abstract_sizeof(Node *expr, long *out, void *ctx)
     return 1;
 }
 
-static int parse_abstract_ice_lookup(const char *name, long *out, Type **out_ty,
-                                     void *ctx)
-{
-    (void)ctx;
-    if (!enum_const_lookup(name, out))
-        return 0;
-    if (out_ty)
-        *out_ty = type_int();
-    return 1;
-}
-
 static int parse_abstract_dim_eval(Node *expr, long *out, SourceLoc loc, void *ctx)
 {
     (void)ctx;
@@ -1195,7 +1183,7 @@ static int parse_abstract_dim_eval(Node *expr, long *out, SourceLoc loc, void *c
         *out = 0;
         return 1;
     }
-    if (!int_const_eval(expr, parse_abstract_ice_lookup, parse_abstract_sizeof,
+    if (!int_const_eval(expr, NULL, parse_abstract_sizeof,
                       &loc, out, NULL)) {
         diag_error_at(loc, "array size is not an integer constant expression");
         return 0;

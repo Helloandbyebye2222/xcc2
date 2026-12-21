@@ -8,7 +8,6 @@
 #include "sema_scope.h"
 #include "sema_functab.h"
 #include "sema_typedef.h"
-#include "sema_enum.h"
 #include "abi_sysv_amd64.h"
 #include "diag.h"
 #include "intconst.h"
@@ -111,17 +110,6 @@ static int is_void_ptr_type(Type *ty)
     return type_is_pointer(ty) && type_is_void(type_ptr_elem(ty));
 }
 
-static int sema_ice_lookup(const char *name, long *out, Type **out_ty,
-                           void *ctx)
-{
-    (void)ctx;
-    if (!enum_const_lookup(name, out))
-        return 0;
-    if (out_ty)
-        *out_ty = type_int();
-    return 1;
-}
-
 static int sema_ice_sizeof(Node *n, long *out, void *ctx)
 {
     Type *ty = n->cast_ty;
@@ -140,7 +128,7 @@ static int sema_ice_sizeof(Node *n, long *out, void *ctx)
 /* C89 3.4 / 3.2.2.3: evaluate an integral constant expression (ICE). */
 static int ice_eval(Node *n, long *out)
 {
-    return int_const_eval(n, sema_ice_lookup, sema_ice_sizeof, NULL,
+    return int_const_eval(n, NULL, sema_ice_sizeof, NULL,
                           out, NULL);
 }
 
@@ -1046,7 +1034,6 @@ static void resolve_expr_inner(Node *n, ExprCtx ctx)
         return;
     case ND_VAR: {
         ScopeBinding *binding;
-        long enum_val;
 
         n->var_decay = 0;
         n->func_decay = 0;
@@ -1070,16 +1057,6 @@ static void resolve_expr_inner(Node *n, ExprCtx ctx)
                     n->symbol_name = fs->name;
                     n->is_lvalue = (ctx != CTX_RVALUE) && type_is_object(fs->ty);
                 }
-            } else if (enum_const_lookup(n->name, &enum_val)) {
-                n->kind = ND_NUM;
-                n->val = enum_val;
-                n->has_long_suffix = 0;
-                n->has_unsigned_suffix = 0;
-                n->is_hex_literal = 0;
-                n->is_octal_literal = 0;
-                n->is_char_constant = 0;
-                n->ty = type_int();
-                n->is_lvalue = 0;
             } else {
                 diag_error_at(n->loc, "use of undeclared identifier '%s'",
                               n->name);

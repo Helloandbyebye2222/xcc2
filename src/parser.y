@@ -170,6 +170,8 @@ toplevel:
     declaration_specifiers declarator function_body_scope_start
         {
             ParamClause *pc = declarator_function_params($2);
+            for (Enumerator *c = pc ? pc->constants : NULL; c; c = c->next)
+                typedef_bind_enum_const(c->name, c->val, c->loc);
             for (Param *p = pc ? pc->head : NULL; p; p = p->next)
                 typedef_hide_name(p->name, LOC(@2));
         }
@@ -180,7 +182,8 @@ toplevel:
               diag_error_at(LOC(@1), "function definition declared 'typedef'");
           $$ = external_function(
               func_new_decl(ty, $2, $1->storage, 1, stmt_list_head($6),
-                            LOC(@2))); }
+                            LOC(@2)));
+          typedef_hide_name(declarator_name($2), LOC(@2)); }
   | declaration_specifiers declarator initializer_opt ';'
         {
             Type *ty = declspec_type($1, LOC(@1));
@@ -193,6 +196,7 @@ toplevel:
                                                       LOC(@1));
                 $$ = NULL;
             } else {
+                typedef_hide_name(declarator_name($2), LOC(@2));
                 $$ = external_declaration(ty, $2, $1->storage, $3, LOC(@2));
             }
         }
@@ -459,9 +463,9 @@ enum_specifier:
     ENUM enum_tag
         { $$ = enum_tag_forward($2, LOC(@1)); }
   | ENUM enum_tag '{' enumerator_list '}'
-        { $$ = enum_tag_define($2, $4, LOC(@1)); }
+        { $$ = enum_tag_define($2, LOC(@1)); }
   | ENUM '{' enumerator_list '}'
-        { $$ = enum_tag_define(NULL, $3, LOC(@1)); }
+        { $$ = enum_tag_define(NULL, LOC(@1)); }
   ;
 
 enum_tag:
@@ -471,8 +475,9 @@ enum_tag:
 
 enumerator_list:
     enumerator
+        { enum_const_declare($1, NULL); $$ = $1; }
   | enumerator_list ',' enumerator
-        { $$ = enumerator_append($1, $3); }
+        { enum_const_declare($3, $1->last); $$ = enumerator_append($1, $3); }
   ;
 
 enumerator:
@@ -559,7 +564,8 @@ direct_declarator:
   | direct_declarator '[' ']'
         { $$ = declarator_add_dim($1, NULL, declarator_was_paren($1)); }
   | direct_declarator '(' param_scope_start param_clause ')'
-        { (void)$3; typedef_leave_scope(); struct_tag_leave_scope();
+        { (void)$3; $4->constants = typedef_scope_constants();
+          typedef_leave_scope(); struct_tag_leave_scope();
           $$ = declarator_func($1, $4); }
   ;
 
@@ -905,7 +911,14 @@ primary_expr:
                                $$->is_float_suffix = $1.is_float_suffix;
                                $$->is_long_double_suffix = $1.is_long_double_suffix; }
   | string_literal          { $$ = $1; }
-  | IDENT                    { $$ = node_var($1, LOC(@1)); }
+  | IDENT
+        { long value;
+          if (typedef_enum_const($1, &value)) {
+              $$ = node_num(value, LOC(@1));
+              $$->is_char_constant = 1; /* type int */
+          } else {
+              $$ = node_var($1, LOC(@1));
+          } }
   | BUILTIN_VA_START '(' arg_expr ',' arg_expr ')'
                              { $$ = node_builtin_va_start($3, $5, LOC(@1)); }
   | BUILTIN_VA_ARG '(' arg_expr ',' cast_type ')'

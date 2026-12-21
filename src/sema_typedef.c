@@ -16,9 +16,11 @@ typedef struct {
     Type *ty;
     SourceLoc loc;
     int depth;
+    int is_const;   /* enumeration constant; `value` holds it */
+    long value;
 } TypedefEntry;
 
-/* Entries (typedef names and ordinary identifiers that hide them) live in a
+/* Entries (typedef names, enumeration constants and other ordinary identifiers) live in a
  * pool; `index` maps a name to its newest entry. Scopes record the entry
  * count at their start. Entries are bound one-to-one with symtab bindings, so
  * that count doubles as the symtab mark. */
@@ -93,7 +95,7 @@ Type *typedef_lookup(const char *name)
     return e ? e->ty : NULL;
 }
 
-static void typedef_push(char *name, Type *ty, SourceLoc loc)
+static TypedefEntry *typedef_push(char *name, Type *ty, SourceLoc loc)
 {
     TypedefEntry *e;
 
@@ -105,6 +107,14 @@ static void typedef_push(char *name, Type *ty, SourceLoc loc)
     e->loc = loc;
     e->depth = cur_depth;
     symtab_bind(&name_index, name, e);
+    return e;
+}
+
+static void report_redefinition(const TypedefEntry *prev, const char *what,
+                                const char *name, SourceLoc loc)
+{
+    diag_error_at(loc, "redefinition of %s'%s'", what, name);
+    diag_note_at(prev->loc, "previous declaration of '%s' is here", name);
 }
 
 void typedef_bind(char *name, Type *ty, SourceLoc loc)
@@ -112,6 +122,10 @@ void typedef_bind(char *name, Type *ty, SourceLoc loc)
     if (!name || !ty)
         return;
 
+    if (typedef_declared_here(name) && !typedef_entry(name)->ty) {
+        report_redefinition(typedef_entry(name), "", name, loc);
+        return;
+    }
     if (typedef_declared_here(name)) {
         SourceLoc prev;
         typedef_lookup_loc_here(name, &prev);
@@ -125,9 +139,65 @@ void typedef_bind(char *name, Type *ty, SourceLoc loc)
 
 void typedef_hide_name(char *name, SourceLoc loc)
 {
+    TypedefEntry *e;
+
     if (!name)
         return;
+    e = typedef_entry(name);
+    if (e && e->depth == cur_depth) {
+        if (e->is_const) {
+            report_redefinition(e, "", name, loc);
+            return;
+        }
+        /* At file scope sema reports the typedef clash; keep the typedef. */
+        if (e->ty && cur_depth == 0)
+            return;
+    }
     typedef_push(name, NULL, loc);
+}
+
+void typedef_bind_enum_const(char *name, long value, SourceLoc loc)
+{
+    TypedefEntry *e = typedef_entry(name);
+
+    if (e && e->depth == cur_depth) {
+        report_redefinition(e, e->is_const ? "enumerator " : "", name, loc);
+        return;
+    }
+    e = typedef_push(name, NULL, loc);
+    e->is_const = 1;
+    e->value = value;
+}
+
+int typedef_enum_const(const char *name, long *out_value)
+{
+    TypedefEntry *e = typedef_entry(name);
+
+    if (!e || !e->is_const)
+        return 0;
+    *out_value = e->value;
+    return 1;
+}
+
+Enumerator *typedef_scope_constants(void)
+{
+    Enumerator *list = NULL;
+    size_t i;
+
+    if (cur_depth <= 0)
+        return NULL;
+    i = *(size_t *)pool_at(&scope_starts, pool_count(&scope_starts) - 1);
+    for (; i < pool_count(&entries); i++) {
+        TypedefEntry *e = pool_at(&entries, i);
+
+        if (e->is_const) {
+            Enumerator *c = enumerator_new(e->name, NULL, e->loc);
+
+            c->val = e->value;
+            list = enumerator_append(list, c);
+        }
+    }
+    return list;
 }
 
 Type *typedef_resolve_spec(Type *spec, SourceLoc loc)

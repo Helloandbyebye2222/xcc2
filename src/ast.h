@@ -170,7 +170,7 @@ struct Node {
     int has_unsigned_suffix; /* ND_NUM: literal had a U/u suffix */
     int is_hex_literal;  /* ND_NUM: 0x/0X constant (C89 3.1.5 typing) */
     int is_octal_literal; /* ND_NUM: 0-prefixed octal (C89 3.1.5 typing) */
-    int is_char_constant; /* ND_NUM: ordinary character constant (type int) */
+    int is_char_constant; /* ND_NUM: character or enumeration constant (type int) */
     uint32_t *string_data; /* ND_STRING: decoded units, no final null */
     int string_len;      /* ND_STRING: decoded code-unit count        */
     int string_wide;     /* ND_STRING: elements have wchar_t width    */
@@ -222,6 +222,18 @@ struct Node {
 };
 
 /* A function parameter. `name` is NULL for an unnamed prototype parameter. */
+/* One enumerator in an enum declaration list (parser → enum_tag_define).
+ * `value` is the optional `= constant-expression`; NULL means implicit. */
+typedef struct Enumerator Enumerator;
+struct Enumerator {
+    char *name;
+    Node *value;
+    long val;           /* set by enum_const_declare() */
+    SourceLoc loc;
+    Enumerator *next;
+    Enumerator *last;   /* list head only: current tail, for O(1) append */
+};
+
 typedef struct Param Param;
 struct Param {
     char *name;
@@ -245,6 +257,7 @@ struct ParamClause {
     int count;
     int prototyped;
     int variadic;
+    Enumerator *constants; /* declared inside this parameter list */
 };
 
 typedef struct {
@@ -346,17 +359,6 @@ struct StructField {
     SourceLoc loc;
     StructField *next;
     StructField *last;      /* valid on a list head: the final field */
-};
-
-/* One enumerator in an enum declaration list (parser → enum_tag_define).
- * `value` is the optional `= constant-expression`; NULL means implicit. */
-typedef struct Enumerator Enumerator;
-struct Enumerator {
-    char *name;
-    Node *value;
-    SourceLoc loc;
-    Enumerator *next;
-    Enumerator *last;   /* list head only: current tail, for O(1) append */
 };
 
 extern TypedefDecl *g_typedef_decls;
