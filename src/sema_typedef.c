@@ -151,9 +151,13 @@ void typedef_hide_name(char *name, SourceLoc loc)
             report_redefinition(e, "", name, loc);
             return;
         }
-        /* At file scope sema reports the typedef clash; keep the typedef. */
-        if (e->ty && ts()->cur_depth == 0)
+        /* In a block sema reports this; nothing else does at file scope. */
+        if (e->ty && ts()->cur_depth == 0) {
+            diag_error_at(loc, "redeclared '%s' as different kind of symbol",
+                          name);
+            diag_note_at(e->loc, "previous declaration of '%s' is here", name);
             return;
+        }
     }
     typedef_push(name, NULL, loc);
 }
