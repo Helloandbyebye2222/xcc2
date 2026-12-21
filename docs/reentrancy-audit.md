@@ -7,8 +7,7 @@ reading each one. Re-run it before every C phase:
 
     for o in build/*.o build/cpp/*.o; do nm -C $o | awk -v f=$o '$2 ~ /^[bBdD]$/ {print f": "$3" "$4}'; done
 
-The scope, ordinary-identifier and tag tables moved into `XccCtx` in C2a
-(`src/sema_state.h`).
+All sema state moved into `XccCtx` in C2 (`src/sema_state.h`).
 
 Each row is state that survives from one call to the next. `Phase` is the
 commit that moves it into the context (`XccCtx`).
@@ -21,8 +20,6 @@ commit that moves it into the context (`XccCtx`).
 | `diag.o` | `diag_error_count`, `diag_warning_count`, `nest_depth`, `nest_reported` | error and warning counts, depth guard | C1 |
 | `diag.o` | `warn_opts`, `warn_error_global`, `colors_inited` | `-W` configuration and colour detection (options, set once by the driver) | C1 |
 | `abi_sysv_amd64.o` | `abi_compat_mode` | `-fabi-compat=` option | C1 |
-| `sema_functab.o` | `funcs`, `func_index`, `tables_ready` | file-scope functions and objects | C2 |
-| `sema.o` | `cur_fn`, `cur_fname`, `cur_ret_ty`, `current_switch`, `function_labels`, `loop_depth`, `block_static_objects`, `block_static_tail`, `next_block_static_id` | "current function" state during semantic analysis | C2 |
 | `ast.o` | `g_typedef_decls`, `literal_head`, `literal_tail`, `next_literal_id` | typedef declarations seen, string literal list and ids | C3 |
 | `ast_const_prop.o` | `binds`, `saved`, `pools_ready`, `scope_start` | const-prop bindings and snapshots | C3 |
 | `lexer.o` | `lexer_cpp` | the active preprocessor | C3 |

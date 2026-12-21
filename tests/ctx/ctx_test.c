@@ -7,6 +7,7 @@
 #include "cpp/cpp.h"
 #include "ctx.h"
 #include "diag.h"
+#include "sema_functab.h"
 #include "sema_scope.h"
 #include "sema_struct.h"
 #include "sema_typedef.h"
@@ -276,6 +277,7 @@ static void bind_names(long value, Type *ty)
     typedef_bind("T", ty, loc);
     typedef_bind_enum_const("K", value, loc);
     struct_tag_forward("S", loc);
+    functab_add("f", ty, 0, 0, loc);
     enter_scope();
     scope_add_local("v", ty, loc, 0);
 }
@@ -295,6 +297,7 @@ static void test_sema_tables_per_context(void)
     CHECK(!typedef_lookup("T"));
     CHECK(!typedef_enum_const("K", &v));
     CHECK(!struct_tag_lookup("S"));
+    CHECK(!entity_find("f"));
     CHECK(!scope_lookup_binding("v"));
     CHECK(scope_frame_size() == 0);
     bind_names(2, type_char());
@@ -303,12 +306,14 @@ static void test_sema_tables_per_context(void)
     CHECK(typedef_lookup("T") == type_int());
     CHECK(typedef_enum_const("K", &v) && v == 1);
     CHECK(struct_tag_lookup("S") == tag_a);
+    CHECK(entity_find("f") && entity_find("f")->ty == type_int());
     CHECK(scope_lookup("v", NULL, &seen) && seen == type_int());
 
     /* Releasing the arena leaves empty tables that can be used again. */
     arena_free_all();
     CHECK(!typedef_lookup("T"));
     CHECK(!struct_tag_lookup("S"));
+    CHECK(!entity_find("f"));
     CHECK(!scope_lookup_binding("v"));
     CHECK(scope_frame_size() == 0);
     bind_names(3, type_int());

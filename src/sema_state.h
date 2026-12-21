@@ -12,6 +12,12 @@
 
 #include <stdint.h>
 
+struct Function;
+struct GlobalObject;
+struct Node;
+struct SwitchCtx;
+struct Type;
+
 typedef struct {
     int ready;
     Pool locals;        /* ScopeBinding, in declaration order */
@@ -41,6 +47,27 @@ typedef struct {
 } StructTagState;
 
 typedef struct {
+    int ready;
+    Pool funcs;         /* FuncSym: file-scope functions and objects */
+    SymTab func_index;
+} FuncTabState;
+
+/* The function sema is working on. Needs no initialization beyond zero. */
+typedef struct {
+    struct Type *cur_ret_ty;
+    const char *cur_fname;
+    struct Function *cur_fn;
+    struct GlobalObject *block_static_objects;
+    struct GlobalObject *block_static_tail;
+    int next_block_static_id;
+    int loop_depth;
+    struct SwitchCtx *current_switch;   /* lives on sema's stack */
+    struct Node *function_labels;
+} SemaFnState;
+
+typedef struct {
+    FuncTabState functab;
+    SemaFnState fn;
     SemaScopeState scope;
     TypedefState typedefs;
     StructTagState tags;

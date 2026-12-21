@@ -9,6 +9,7 @@
 #include "sema_functab.h"
 #include "sema_typedef.h"
 #include "abi_sysv_amd64.h"
+#include "ctx.h"
 #include "diag.h"
 #include "intconst.h"
 #include "arena.h"
@@ -23,12 +24,11 @@
  * integers (stricter C89). */
 
 /* return-statement context for the function being resolved */
-static Type *cur_ret_ty;
-static const char *cur_fname;
-static Function *cur_fn;
-static GlobalObject *block_static_objects;
-static GlobalObject *block_static_tail;
-static int next_block_static_id;
+static SemaFnState *fnst(void)
+{
+    return &xcc_ctx_current()->sema.fn;
+}
+
 
 /* ---- resolution ---- */
 
@@ -1138,11 +1138,12 @@ static void resolve_expr_inner(Node *n, ExprCtx ctx)
 
             if (strcmp(n->name, "__builtin_va_start") == 0) {
                 Node *last = ap->next;
-                Param *rightmost = cur_fn ? cur_fn->params : NULL;
+                Param *rightmost =
+                    fnst()->cur_fn ? fnst()->cur_fn->params : NULL;
 
                 while (rightmost && rightmost->next)
                     rightmost = rightmost->next;
-                if (!cur_fn || !cur_fn->variadic)
+                if (!fnst()->cur_fn || !fnst()->cur_fn->variadic)
                     diag_error_at(n->loc, "va_start used in a non-variadic function");
                 if (!last) {
                     diag_error_at(n->loc, "va_start requires the last named parameter");
@@ -1172,7 +1173,7 @@ static void resolve_expr_inner(Node *n, ExprCtx ctx)
                     diag_error_at(n->loc,
                                   "type '%s' is promoted when passed through '...'",
                                   type_name(ty));
-                else if (type_is_record(ty) && cur_fn) {
+                else if (type_is_record(ty) && fnst()->cur_fn) {
                     AbiRecordPlan rp;
 
                     /* An SSE eightbyte lives 16 bytes apart from the next
@@ -1632,8 +1633,6 @@ static void resolve_expr_inner(Node *n, ExprCtx ctx)
 
 static void resolve_stmt(Node *s);
 
-static int loop_depth;
-
 typedef struct SwitchCtx SwitchCtx;
 struct SwitchCtx {
     Node *node;
@@ -1642,12 +1641,10 @@ struct SwitchCtx {
     SwitchCtx *prev;
 };
 
-static SwitchCtx *current_switch;
-static Node *function_labels;
-
 static Node *find_label(const char *name)
 {
-    for (Node *label = function_labels; label; label = label->label_next)
+    for (Node *label = fnst()->function_labels; label;
+         label = label->label_next)
         if (strcmp(label->name, name) == 0)
             return label;
     return NULL;
@@ -1674,8 +1671,8 @@ static void collect_labels(Node *s, Function *fn)
             diag_error_at(s->loc, "duplicate label '%s'", s->name);
             diag_note_at(previous->loc, "previous label is here");
         } else {
-            s->label_next = function_labels;
-            function_labels = s;
+            s->label_next = fnst()->function_labels;
+            fnst()->function_labels = s;
         }
         collect_labels(s->then_body, fn);
         return;
@@ -1759,7 +1756,8 @@ static GlobalObject *new_block_static(Node *decl)
     char label[64];
     GlobalObject *object = arena_alloc_zeroed(sizeof(*object));
 
-    snprintf(label, sizeof(label), ".L.xcc.static.%d", next_block_static_id++);
+    snprintf(label, sizeof(label), ".L.xcc.static.%d",
+             fnst()->next_block_static_id++);
     object->name = arena_strdup(label);
     object->source_name = decl->name;
     object->loc = decl->loc;
@@ -1769,11 +1767,11 @@ static GlobalObject *new_block_static(Node *decl)
     object->ty = decl->ty;
     object->init = decl->init;
     object->emit = 1;
-    if (block_static_tail)
-        block_static_tail->next_static = object;
+    if (fnst()->block_static_tail)
+        fnst()->block_static_tail->next_static = object;
     else
-        block_static_objects = object;
-    block_static_tail = object;
+        fnst()->block_static_objects = object;
+    fnst()->block_static_tail = object;
     return object;
 }
 
@@ -1907,27 +1905,29 @@ static void resolve_stmt_impl(Node *s)
         return;
     case ND_RETURN:
         if (s->operand) {
-            if (type_is_void(cur_ret_ty))
+            if (type_is_void(fnst()->cur_ret_ty))
                 diag_error_at(s->loc,
                               "void function '%s' should not return a value",
-                              cur_fname);
+                              fnst()->cur_fname);
             resolve_expr_ctx(s->operand, CTX_RVALUE);
-            if (!type_is_void(cur_ret_ty) &&
-                !expr_assignable_to(cur_ret_ty, s->operand)) {
+            if (!type_is_void(fnst()->cur_ret_ty) &&
+                !expr_assignable_to(fnst()->cur_ret_ty, s->operand)) {
                 diag_error_at(s->loc,
                               "returning '%s' from a function returning '%s'",
-                              type_name(s->operand->ty), type_name(cur_ret_ty));
-                if (type_is_pointer(cur_ret_ty) && type_is_integer(s->operand->ty) &&
+                              type_name(s->operand->ty),
+                              type_name(fnst()->cur_ret_ty));
+                if (type_is_pointer(fnst()->cur_ret_ty) &&
+                    type_is_integer(s->operand->ty) &&
                     !is_null_ptr_constant(s->operand))
                     note_non_null_int_to_pointer(s->loc);
-            } else if (!type_is_void(cur_ret_ty)) {
-                warn_value_conversion(s->loc, cur_ret_ty, s->operand);
-                convert_expr(&s->operand, cur_ret_ty);
+            } else if (!type_is_void(fnst()->cur_ret_ty)) {
+                warn_value_conversion(s->loc, fnst()->cur_ret_ty, s->operand);
+                convert_expr(&s->operand, fnst()->cur_ret_ty);
             }
-        } else if (!type_is_void(cur_ret_ty)) {
+        } else if (!type_is_void(fnst()->cur_ret_ty)) {
             diag_warn(W_RETURN_TYPE, s->loc,
                       "non-void function '%s' should return a value",
-                      cur_fname);
+                      fnst()->cur_fname);
         }
         return;
     case ND_EXPR_STMT:
@@ -1941,35 +1941,35 @@ static void resolve_stmt_impl(Node *s)
             resolve_stmt(s->else_body);
         return;
     case ND_BREAK:
-        if (loop_depth == 0 && !current_switch)
+        if (fnst()->loop_depth == 0 && !fnst()->current_switch)
             diag_error_at(s->loc, "break statement not within loop or switch");
         return;
     case ND_CONTINUE:
-        if (loop_depth == 0)
+        if (fnst()->loop_depth == 0)
             diag_error_at(s->loc, "continue statement not within loop");
         return;
     case ND_WHILE:
     case ND_DO_WHILE:
         resolve_expr_ctx(s->cond, CTX_RVALUE);
         require_scalar_cond(s->cond);
-        loop_depth++;
+        fnst()->loop_depth++;
         resolve_stmt(s->then_body);
-        loop_depth--;
+        fnst()->loop_depth--;
         return;
     case ND_FOR:
         resolve_expr_ctx(s->init, CTX_RVALUE);
         resolve_expr_ctx(s->cond, CTX_RVALUE);
         require_scalar_cond(s->cond);
         resolve_expr_ctx(s->step, CTX_RVALUE);
-        loop_depth++;
+        fnst()->loop_depth++;
         resolve_stmt(s->then_body);
-        loop_depth--;
+        fnst()->loop_depth--;
         return;
     case ND_SWITCH: {
         SwitchCtx sw = {
             .node = s,
             .control_ty = type_int(),
-            .prev = current_switch,
+            .prev = fnst()->current_switch,
         };
         resolve_expr_ctx(s->cond, CTX_RVALUE);
         if (!type_is_integer(s->cond->ty))
@@ -1979,15 +1979,15 @@ static void resolve_stmt_impl(Node *s)
             sw.control_ty = type_int_promote(s->cond->ty);
             convert_integer_expr(&s->cond, sw.control_ty);
         }
-        current_switch = &sw;
+        fnst()->current_switch = &sw;
         resolve_stmt(s->then_body);
-        current_switch = sw.prev;
+        fnst()->current_switch = sw.prev;
         return;
     }
     case ND_CASE: {
         long value;
         resolve_expr_ctx(s->operand, CTX_RVALUE);
-        if (!current_switch) {
+        if (!fnst()->current_switch) {
             diag_error_at(s->loc, "case label not within a switch statement");
         } else if (!type_is_integer(s->operand->ty)) {
             diag_error_at(s->loc, "case label does not have integer type");
@@ -1996,8 +1996,9 @@ static void resolve_stmt_impl(Node *s)
                           "case label is not an integer constant expression");
         } else {
             Node *prev;
-            value = type_convert_const(value, current_switch->control_ty);
-            for (prev = current_switch->node->cases; prev;
+            value = type_convert_const(value,
+                                       fnst()->current_switch->control_ty);
+            for (prev = fnst()->current_switch->node->cases; prev;
                  prev = prev->case_next) {
                 if (prev->case_val == value) {
                     diag_error_at(s->loc, "duplicate case value");
@@ -2006,25 +2007,25 @@ static void resolve_stmt_impl(Node *s)
                 }
             }
             s->case_val = value;
-            if (current_switch->last_case)
-                current_switch->last_case->case_next = s;
+            if (fnst()->current_switch->last_case)
+                fnst()->current_switch->last_case->case_next = s;
             else
-                current_switch->node->cases = s;
-            current_switch->last_case = s;
+                fnst()->current_switch->node->cases = s;
+            fnst()->current_switch->last_case = s;
         }
         resolve_stmt(s->then_body);
         return;
     }
     case ND_DEFAULT:
-        if (!current_switch) {
+        if (!fnst()->current_switch) {
             diag_error_at(s->loc,
                           "default label not within a switch statement");
-        } else if (current_switch->node->default_case) {
+        } else if (fnst()->current_switch->node->default_case) {
             diag_error_at(s->loc, "multiple default labels in one switch");
-            diag_note_at(current_switch->node->default_case->loc,
+            diag_note_at(fnst()->current_switch->node->default_case->loc,
                          "previous default is here");
         } else {
-            current_switch->node->default_case = s;
+            fnst()->current_switch->node->default_case = s;
         }
         resolve_stmt(s->then_body);
         return;
@@ -2300,13 +2301,13 @@ static void sema_function(Function *fn)
     AbiRetPlan ret_plan;
 
     scope_reset();
-    function_labels = NULL;
+    fnst()->function_labels = NULL;
     fn->has_goto = 0;
     collect_label_list(fn->body, fn);
     typedef_enter_scope();
-    cur_ret_ty = fn->ret_ty;
-    cur_fname = fn->name;
-    cur_fn = fn;
+    fnst()->cur_ret_ty = fn->ret_ty;
+    fnst()->cur_fname = fn->name;
+    fnst()->cur_fn = fn;
 
     enter_scope();
 
@@ -2401,7 +2402,7 @@ static void sema_function(Function *fn)
     scope_export_frame_locals(&fn->frame_locals, &fn->nframe_locals);
     leave_scope();
     typedef_leave_scope();
-    cur_fn = NULL;
+    fnst()->cur_fn = NULL;
 
     int locals_size = scope_frame_size();
 
@@ -2867,7 +2868,7 @@ static void sema_static_initializer(GlobalObject *object)
 
 GlobalObject *sema_block_static_objects(void)
 {
-    return block_static_objects;
+    return fnst()->block_static_objects;
 }
 
 void sema(ExternalDecl *prog)
@@ -2875,9 +2876,9 @@ void sema(ExternalDecl *prog)
     functab_reset();
     scope_init_translation_unit();
     typedef_reset();
-    block_static_objects = NULL;
-    block_static_tail = NULL;
-    next_block_static_id = 0;
+    fnst()->block_static_objects = NULL;
+    fnst()->block_static_tail = NULL;
+    fnst()->next_block_static_id = 0;
 
     for (TypedefDecl *td = g_typedef_decls; td; td = td->next)
         typedef_declare(td->spec, td->decl, td->loc);

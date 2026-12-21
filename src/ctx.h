@@ -11,8 +11,8 @@
 
 /* XccCtx - everything one compiler instance owns.
  *
- * It holds the arena, the diagnostics state and sema's scope, identifier and
- * tag tables; later phases move the rest of sema, the parser and the lexer.
+ * It holds the arena, the diagnostics state and all of sema's state; later
+ * phases move the parser, AST, const-prop and lexer state.
  * Code reaches the context through
  * xcc_ctx_current(), so function signatures do not change.
  *

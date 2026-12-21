@@ -5,6 +5,7 @@
  * Merges repeated declarations and definitions, reporting redefinition and
  * conflicting-type errors. */
 #include "sema_functab.h"
+#include "ctx.h"
 #include "diag.h"
 #include "pool.h"
 #include "symtab.h"
@@ -14,15 +15,17 @@
 /* Every file-scope entity (functions and objects) is a pool record found
  * through a name index. Nothing is ever unbound: file scope lasts for the
  * whole translation unit. */
-static Pool funcs;
-static SymTab func_index;
-static int tables_ready;
+
+static FuncTabState *ftab(void)
+{
+    return &xcc_ctx_current()->sema.functab;
+}
 
 static void functab_tables_init(void)
 {
-    pool_init(&funcs, sizeof(FuncSym));
-    symtab_init(&func_index);
-    tables_ready = 1;
+    pool_init(&ftab()->funcs, sizeof(FuncSym));
+    symtab_init(&ftab()->func_index);
+    ftab()->ready = 1;
 }
 
 void functab_reset(void)
@@ -32,7 +35,7 @@ void functab_reset(void)
 
 FuncSym *entity_find(const char *name)
 {
-    return tables_ready ? symtab_lookup(&func_index, name) : NULL;
+    return ftab()->ready ? symtab_lookup(&ftab()->func_index, name) : NULL;
 }
 
 /* New zeroed entity named `name`; callers have checked it is not yet bound. */
@@ -40,11 +43,11 @@ static FuncSym *entity_new(char *name)
 {
     FuncSym *s;
 
-    if (!tables_ready)
+    if (!ftab()->ready)
         functab_tables_init();
-    s = pool_push(&funcs);
+    s = pool_push(&ftab()->funcs);
     s->name = name;
-    symtab_bind(&func_index, name, s);
+    symtab_bind(&ftab()->func_index, name, s);
     return s;
 }
 
@@ -188,8 +191,8 @@ void functab_register(Function *fn)
 
 void functab_finalize(void)
 {
-    for (size_t i = 0; tables_ready && i < pool_count(&funcs); i++) {
-        FuncSym *s = pool_at(&funcs, i);
+    for (size_t i = 0; ftab()->ready && i < pool_count(&ftab()->funcs); i++) {
+        FuncSym *s = pool_at(&ftab()->funcs, i);
 
         if (s->kind == FILESYM_FUNCTION &&
             s->linkage == LINKAGE_INTERNAL && s->referenced && !s->defined) {
@@ -285,8 +288,8 @@ void objecttab_register(GlobalObject *object)
 
 void objecttab_finalize(void)
 {
-    for (size_t i = 0; tables_ready && i < pool_count(&funcs); i++) {
-        FuncSym *s = pool_at(&funcs, i);
+    for (size_t i = 0; ftab()->ready && i < pool_count(&ftab()->funcs); i++) {
+        FuncSym *s = pool_at(&ftab()->funcs, i);
         GlobalObject *object;
 
         if (s->kind != FILESYM_OBJECT || s->defined || !s->tentative)

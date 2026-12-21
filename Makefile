@@ -83,7 +83,7 @@ $(BUILD)/ctx-test: tests/ctx/ctx_test.c $(BUILD)/abi_sysv_amd64.o $(BUILD)/type.
                    $(BUILD)/source.o $(BUILD)/cpp/cpp.o $(BUILD)/cpp/macro.o \
                    $(BUILD)/cpp/expr.o $(BUILD)/cpp/include.o \
                    $(BUILD)/sema_scope.o $(BUILD)/sema_typedef.o \
-                   $(BUILD)/sema_struct.o $(BUILD)/pool.o $(BUILD)/symtab.o \
+                   $(BUILD)/sema_struct.o $(BUILD)/sema_functab.o $(BUILD)/pool.o $(BUILD)/symtab.o \
                    $(BUILD)/ast.o $(BUILD)/intconst.o
 	$(CC) $(CFLAGS) $(CPPFLAGS) $^ -o $@
 
