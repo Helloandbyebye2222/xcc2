@@ -1300,6 +1300,14 @@ Type *type_apply_declarator_cb(Type *base, Declarator *d, SourceLoc loc,
 
     switch (d->kind) {
     case DECL_IDENT:
+        /* Sema completes an unsized array in place, so each declaration needs
+         * its own copy of one that came from a typedef. */
+        if (base && type_is_array(base) && type_array_count(base) == 0) {
+            Type *own = arena_alloc(sizeof(*own));
+
+            *own = *base;
+            return own;
+        }
         return base;
     case DECL_PTR:
         return type_apply_declarator_cb(
