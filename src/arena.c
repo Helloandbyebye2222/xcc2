@@ -133,5 +133,9 @@ void arena_release(XccArena *a)
 
 void arena_free_all(void)
 {
-    arena_release(cur_arena());
+    XccCtx *ctx = xcc_ctx_current();
+
+    arena_release(&ctx->arena);
+    /* The sema tables lived in that memory. */
+    memset(&ctx->sema, 0, sizeof(ctx->sema));
 }

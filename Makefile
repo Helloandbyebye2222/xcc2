@@ -81,7 +81,10 @@ $(BUILD)/abi-classify-test: tests/abi/classify_test.c $(BUILD)/abi_sysv_amd64.o 
 $(BUILD)/ctx-test: tests/ctx/ctx_test.c $(BUILD)/abi_sysv_amd64.o $(BUILD)/type.o \
                    $(BUILD)/arena.o $(BUILD)/ctx.o $(BUILD)/diag.o \
                    $(BUILD)/source.o $(BUILD)/cpp/cpp.o $(BUILD)/cpp/macro.o \
-                   $(BUILD)/cpp/expr.o $(BUILD)/cpp/include.o
+                   $(BUILD)/cpp/expr.o $(BUILD)/cpp/include.o \
+                   $(BUILD)/sema_scope.o $(BUILD)/sema_typedef.o \
+                   $(BUILD)/sema_struct.o $(BUILD)/pool.o $(BUILD)/symtab.o \
+                   $(BUILD)/ast.o $(BUILD)/intconst.o
 	$(CC) $(CFLAGS) $(CPPFLAGS) $^ -o $@
 
 test: $(BIN) $(BUILD)/lir-tests $(BUILD)/abi-classify-test $(BUILD)/ctx-test

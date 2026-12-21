@@ -3,6 +3,7 @@
 /* sema_scope.c - Block scopes and stack-frame layout for locals. */
 #include "sema_scope.h"
 #include "sema_functab.h"
+#include "ctx.h"
 #include "diag.h"
 #include "arena.h"
 #include "type.h"
@@ -15,17 +16,11 @@
 /* Bindings and frame locals live in pools, so a function may have any number
  * of them and pointers handed out stay valid. Lookups go through a name index
  * (bindings) or an offset index (frame locals) instead of scanning. */
-static Pool locals;             /* ScopeBinding, in declaration order */
-static Pool frame_locals;       /* FrameLocal, in allocation order */
-static Pool scopes;             /* size_t: binding count at scope entry */
-static SymTab local_index;
-static int tables_ready;
-static int cur_offset; /* grows downward from the frame pointer, in bytes */
 
-/* Open-addressing index from frame offset to frame_locals position + 1. */
-static uint32_t *offset_index;
-static size_t offset_index_cap;
-static size_t offset_index_used;
+static SemaScopeState *ss(void)
+{
+    return &xcc_ctx_current()->sema.scope;
+}
 
 static int promotable_scalar_type(Type *ty)
 {
@@ -38,78 +33,79 @@ static int promotable_scalar_type(Type *ty)
 
 static void scope_tables_init(void)
 {
-    pool_init(&locals, sizeof(ScopeBinding));
-    pool_init(&frame_locals, sizeof(FrameLocal));
-    pool_init(&scopes, sizeof(size_t));
-    symtab_init(&local_index);
-    offset_index = NULL;
-    offset_index_cap = 0;
-    offset_index_used = 0;
-    tables_ready = 1;
+    pool_init(&ss()->locals, sizeof(ScopeBinding));
+    pool_init(&ss()->frame_locals, sizeof(FrameLocal));
+    pool_init(&ss()->scopes, sizeof(size_t));
+    symtab_init(&ss()->local_index);
+    ss()->offset_index = NULL;
+    ss()->offset_index_cap = 0;
+    ss()->offset_index_used = 0;
+    ss()->ready = 1;
 }
 
 void scope_init_translation_unit(void)
 {
     scope_tables_init();
-    cur_offset = 0;
+    ss()->cur_offset = 0;
 }
 
 void scope_reset(void)
 {
-    if (!tables_ready) {
+    if (!ss()->ready) {
         scope_tables_init();
     } else {
-        symtab_pop_to(&local_index, 0);
-        pool_truncate(&locals, 0);
-        pool_truncate(&frame_locals, 0);
-        pool_truncate(&scopes, 0);
+        symtab_pop_to(&ss()->local_index, 0);
+        pool_truncate(&ss()->locals, 0);
+        pool_truncate(&ss()->frame_locals, 0);
+        pool_truncate(&ss()->scopes, 0);
         /* Keep a modest index for reuse; drop one a huge function grew. */
-        if (offset_index_cap > 4096) {
-            offset_index = NULL;
-            offset_index_cap = 0;
-        } else if (offset_index_cap) {
-            memset(offset_index, 0, offset_index_cap * sizeof(*offset_index));
+        if (ss()->offset_index_cap > 4096) {
+            ss()->offset_index = NULL;
+            ss()->offset_index_cap = 0;
+        } else if (ss()->offset_index_cap) {
+            memset(ss()->offset_index, 0,
+                   ss()->offset_index_cap * sizeof(*ss()->offset_index));
         }
-        offset_index_used = 0;
+        ss()->offset_index_used = 0;
     }
-    cur_offset = 0;
+    ss()->cur_offset = 0;
 }
 
 void enter_scope(void)
 {
-    if (!tables_ready)
+    if (!ss()->ready)
         scope_tables_init();
-    *(size_t *)pool_push(&scopes) = pool_count(&locals);
+    *(size_t *)pool_push(&ss()->scopes) = pool_count(&ss()->locals);
 }
 
 void leave_scope(void)
 {
     size_t start;
 
-    if (!tables_ready || pool_count(&scopes) == 0)
+    if (!ss()->ready || pool_count(&ss()->scopes) == 0)
         return;
-    start = *(size_t *)pool_at(&scopes, pool_count(&scopes) - 1);
-    pool_truncate(&scopes, pool_count(&scopes) - 1);
-    symtab_pop_to(&local_index, start);
-    pool_truncate(&locals, start);
+    start = *(size_t *)pool_at(&ss()->scopes, pool_count(&ss()->scopes) - 1);
+    pool_truncate(&ss()->scopes, pool_count(&ss()->scopes) - 1);
+    symtab_pop_to(&ss()->local_index, start);
+    pool_truncate(&ss()->locals, start);
 }
 
 /* Index of the innermost scope's first binding (0 outside any scope). */
 static size_t scope_start(void)
 {
-    if (!tables_ready || pool_count(&scopes) == 0)
+    if (!ss()->ready || pool_count(&ss()->scopes) == 0)
         return 0;
-    return *(size_t *)pool_at(&scopes, pool_count(&scopes) - 1);
+    return *(size_t *)pool_at(&ss()->scopes, pool_count(&ss()->scopes) - 1);
 }
 
 static ScopeBinding *binding_push(void)
 {
     ScopeBinding *b;
 
-    if (!tables_ready)
+    if (!ss()->ready)
         scope_tables_init();
-    b = pool_push(&locals);
-    b->index = (int)(pool_count(&locals) - 1);
+    b = pool_push(&ss()->locals);
+    b->index = (int)(pool_count(&ss()->locals) - 1);
     return b;
 }
 
@@ -128,7 +124,7 @@ int scope_lookup(const char *name, int *out_offset, Type **out_ty)
 
 ScopeBinding *scope_lookup_binding(const char *name)
 {
-    return tables_ready ? symtab_lookup(&local_index, name) : NULL;
+    return ss()->ready ? symtab_lookup(&ss()->local_index, name) : NULL;
 }
 
 /* The newest binding of a name is in the innermost scope that declares it, so
@@ -160,42 +156,45 @@ static FrameLocal *find_frame_local(int offset)
 {
     size_t i;
 
-    if (!offset_index_cap)
+    if (!ss()->offset_index_cap)
         return NULL;
-    i = offset_hash(offset) & (offset_index_cap - 1);
-    while (offset_index[i]) {
-        FrameLocal *fl = pool_at(&frame_locals, offset_index[i] - 1);
+    i = offset_hash(offset) & (ss()->offset_index_cap - 1);
+    while (ss()->offset_index[i]) {
+        FrameLocal *fl =
+            pool_at(&ss()->frame_locals, ss()->offset_index[i] - 1);
 
         if (fl->offset == offset)
             return fl;
-        i = (i + 1) & (offset_index_cap - 1);
+        i = (i + 1) & (ss()->offset_index_cap - 1);
     }
     return NULL;
 }
 
 static void offset_index_insert(size_t pos)
 {
-    FrameLocal *fl = pool_at(&frame_locals, pos);
-    size_t i = offset_hash(fl->offset) & (offset_index_cap - 1);
+    FrameLocal *fl = pool_at(&ss()->frame_locals, pos);
+    size_t i = offset_hash(fl->offset) & (ss()->offset_index_cap - 1);
 
-    while (offset_index[i]) {
-        if (((FrameLocal *)pool_at(&frame_locals, offset_index[i] - 1))
-                ->offset == fl->offset)
+    while (ss()->offset_index[i]) {
+        FrameLocal *other =
+            pool_at(&ss()->frame_locals, ss()->offset_index[i] - 1);
+
+        if (other->offset == fl->offset)
             return;                     /* first allocation keeps the slot */
-        i = (i + 1) & (offset_index_cap - 1);
+        i = (i + 1) & (ss()->offset_index_cap - 1);
     }
-    offset_index[i] = (uint32_t)(pos + 1);
-    offset_index_used++;
+    ss()->offset_index[i] = (uint32_t)(pos + 1);
+    ss()->offset_index_used++;
 }
 
 static void offset_index_grow(void)
 {
-    size_t cap = offset_index_cap ? offset_index_cap * 2 : 64;
+    size_t cap = ss()->offset_index_cap ? ss()->offset_index_cap * 2 : 64;
 
-    offset_index = arena_alloc_zeroed(cap * sizeof(*offset_index));
-    offset_index_cap = cap;
-    offset_index_used = 0;
-    for (size_t i = 0; i < pool_count(&frame_locals); i++)
+    ss()->offset_index = arena_alloc_zeroed(cap * sizeof(*ss()->offset_index));
+    ss()->offset_index_cap = cap;
+    ss()->offset_index_used = 0;
+    for (size_t i = 0; i < pool_count(&ss()->frame_locals); i++)
         offset_index_insert(i);
 }
 
@@ -203,7 +202,7 @@ static void offset_index_grow(void)
  * by offset later. */
 static void frame_local_add(int offset, int size, Type *ty)
 {
-    FrameLocal *fl = pool_push(&frame_locals);
+    FrameLocal *fl = pool_push(&ss()->frame_locals);
 
     *fl = (FrameLocal){
         .offset = offset,
@@ -211,10 +210,10 @@ static void frame_local_add(int offset, int size, Type *ty)
         .promotable_scalar = promotable_scalar_type(ty),
         .is_volatile = type_is_volatile(ty),
     };
-    if ((offset_index_used + 1) * 2 > offset_index_cap)
+    if ((ss()->offset_index_used + 1) * 2 > ss()->offset_index_cap)
         offset_index_grow();            /* reindexes every record, new one too */
     else
-        offset_index_insert(pool_count(&frame_locals) - 1);
+        offset_index_insert(pool_count(&ss()->frame_locals) - 1);
 }
 
 /* Reserve stack space for a local object (type-aware size and alignment). */
@@ -237,11 +236,11 @@ int scope_alloc_local(Type *ty)
         diag_error("invalid object size for local variable");
         size = 1;
     }
-    cur_offset -= size;
+    ss()->cur_offset -= size;
     if (align > 1)
-        cur_offset = align_down(cur_offset, align);
-    frame_local_add(cur_offset, size, ty);
-    return cur_offset;
+        ss()->cur_offset = align_down(ss()->cur_offset, align);
+    frame_local_add(ss()->cur_offset, size, ty);
+    return ss()->cur_offset;
 }
 
 int scope_lookup_loc_here(const char *name, SourceLoc *out_loc)
@@ -265,7 +264,7 @@ void scope_bind(char *name, Type *ty, int offset, SourceLoc loc,
     b->loc = loc;
     b->kind = SCOPE_AUTO_OBJECT;
     b->is_register = is_register;
-    symtab_bind(&local_index, name, b);
+    symtab_bind(&ss()->local_index, name, b);
 
     /* Stack-passed parameters have caller-frame offsets and therefore do not
        pass through scope_alloc_local().  Record them here as frame objects. */
@@ -282,7 +281,7 @@ void scope_bind_static(char *name, Type *ty, char *symbol_name, SourceLoc loc)
     b->loc = loc;
     b->kind = SCOPE_STATIC_OBJECT;
     b->symbol_name = symbol_name;
-    symtab_bind(&local_index, name, b);
+    symtab_bind(&ss()->local_index, name, b);
 }
 
 void scope_bind_linked(char *name, Type *ty, ScopeBindingKind kind,
@@ -296,7 +295,7 @@ void scope_bind_linked(char *name, Type *ty, ScopeBindingKind kind,
     b->kind = kind;
     b->symbol_name = entity ? entity->name : name;
     b->entity = entity;
-    symtab_bind(&local_index, name, b);
+    symtab_bind(&ss()->local_index, name, b);
 }
 
 void scope_mark_address_taken(const char *name)
@@ -328,11 +327,11 @@ int scope_offset_address_taken(int offset)
 
 void scope_export_frame_locals(FrameLocal **out, int *out_n)
 {
-    size_t n = tables_ready ? pool_count(&frame_locals) : 0;
+    size_t n = ss()->ready ? pool_count(&ss()->frame_locals) : 0;
     FrameLocal *fl = arena_alloc(n * sizeof(*fl));
 
     for (size_t i = 0; i < n; i++)
-        fl[i] = *(FrameLocal *)pool_at(&frame_locals, i);
+        fl[i] = *(FrameLocal *)pool_at(&ss()->frame_locals, i);
     *out = fl;
     *out_n = (int)n;
 }
@@ -346,5 +345,5 @@ int scope_add_local(char *name, Type *ty, SourceLoc loc, int is_register)
 
 int scope_frame_size(void)
 {
-    return -cur_offset;
+    return -ss()->cur_offset;
 }

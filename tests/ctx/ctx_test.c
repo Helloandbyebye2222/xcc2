@@ -7,6 +7,10 @@
 #include "cpp/cpp.h"
 #include "ctx.h"
 #include "diag.h"
+#include "sema_scope.h"
+#include "sema_struct.h"
+#include "sema_typedef.h"
+#include "type.h"
 #include "source.h"
 #include "xmem.h"
 
@@ -264,11 +268,66 @@ static void test_fatal_unwinds_cpp(void)
     rmdir(dir);
 }
 
+/* Bind the same names in every table of the current context. */
+static void bind_names(long value, Type *ty)
+{
+    SourceLoc loc = { 0 };
+
+    typedef_bind("T", ty, loc);
+    typedef_bind_enum_const("K", value, loc);
+    struct_tag_forward("S", loc);
+    enter_scope();
+    scope_add_local("v", ty, loc, 0);
+}
+
+static void test_sema_tables_per_context(void)
+{
+    XccCtx *a = xcc_ctx_create();
+    XccCtx *b = xcc_ctx_create();
+    XccCtx *prev = xcc_ctx_enter(a);
+    Type *tag_a, *seen;
+    long v = 0;
+
+    bind_names(1, type_int());
+    tag_a = struct_tag_lookup("S");
+
+    xcc_ctx_enter(b);
+    CHECK(!typedef_lookup("T"));
+    CHECK(!typedef_enum_const("K", &v));
+    CHECK(!struct_tag_lookup("S"));
+    CHECK(!scope_lookup_binding("v"));
+    CHECK(scope_frame_size() == 0);
+    bind_names(2, type_char());
+
+    xcc_ctx_enter(a);
+    CHECK(typedef_lookup("T") == type_int());
+    CHECK(typedef_enum_const("K", &v) && v == 1);
+    CHECK(struct_tag_lookup("S") == tag_a);
+    CHECK(scope_lookup("v", NULL, &seen) && seen == type_int());
+
+    /* Releasing the arena leaves empty tables that can be used again. */
+    arena_free_all();
+    CHECK(!typedef_lookup("T"));
+    CHECK(!struct_tag_lookup("S"));
+    CHECK(!scope_lookup_binding("v"));
+    CHECK(scope_frame_size() == 0);
+    bind_names(3, type_int());
+    CHECK(typedef_enum_const("K", &v) && v == 3);
+
+    xcc_ctx_enter(b);
+    CHECK(typedef_enum_const("K", &v) && v == 2);
+
+    xcc_ctx_enter(prev);
+    xcc_ctx_free(a);
+    xcc_ctx_free(b);
+}
+
 int main(void)
 {
     test_default_context();
     test_independent_state();
     test_arena_per_context();
+    test_sema_tables_per_context();
     test_tracked_heap();
     test_arena_cap_fatal();
     test_fatal_unwinds_cpp();

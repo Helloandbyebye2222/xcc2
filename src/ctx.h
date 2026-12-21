@@ -3,6 +3,7 @@
 #define XCC_CTX_H
 
 #include "diag.h"
+#include "sema_state.h"
 
 #include <setjmp.h>
 #include <stddef.h>
@@ -10,8 +11,9 @@
 
 /* XccCtx - everything one compiler instance owns.
  *
- * Phase C1 moves the arena and the diagnostics state in; later phases move
- * the sema tables, parser and lexer state. Code reaches the context through
+ * It holds the arena, the diagnostics state and sema's scope, identifier and
+ * tag tables; later phases move the rest of sema, the parser and the lexer.
+ * Code reaches the context through
  * xcc_ctx_current(), so function signatures do not change.
  *
  * Until phase C3 the remaining compiler state is still process-global: two
@@ -65,6 +67,7 @@ typedef struct XccFileNode XccFileNode;
 struct XccCtx {
     XccArena arena;
     XccDiagState diag;
+    SemaState sema;     /* points into the arena; cleared with it */
     int abi_compat;     /* AbiCompat; kept as int to avoid a header cycle */
     XccHeapHdr *heap;   /* live xcc_malloc blocks, see xmem.h */
     size_t heap_bytes;  /* payload bytes of the live blocks */

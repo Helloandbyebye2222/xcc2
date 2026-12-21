@@ -5,6 +5,7 @@
  * Binds typedef names, hides them when shadowed, and answers the lexer's
  * "is this identifier a type?" query. */
 #include "sema_typedef.h"
+#include "ctx.h"
 #include "diag.h"
 #include "pool.h"
 #include "symtab.h"
@@ -24,65 +25,66 @@ typedef struct {
  * pool; `index` maps a name to its newest entry. Scopes record the entry
  * count at their start. Entries are bound one-to-one with symtab bindings, so
  * that count doubles as the symtab mark. */
-static Pool entries;
-static Pool scope_starts;
-static SymTab name_index;
-static int cur_depth;
-static int tables_ready;
+
+static TypedefState *ts(void)
+{
+    return &xcc_ctx_current()->sema.typedefs;
+}
 
 static void typedef_tables_init(void)
 {
-    pool_init(&entries, sizeof(TypedefEntry));
-    pool_init(&scope_starts, sizeof(size_t));
-    symtab_init(&name_index);
-    tables_ready = 1;
+    pool_init(&ts()->entries, sizeof(TypedefEntry));
+    pool_init(&ts()->scope_starts, sizeof(size_t));
+    symtab_init(&ts()->name_index);
+    ts()->ready = 1;
 }
 
 void typedef_reset(void)
 {
     typedef_tables_init();
-    cur_depth = 0;
+    ts()->cur_depth = 0;
 }
 
 void typedef_enter_scope(void)
 {
-    if (!tables_ready)
+    if (!ts()->ready)
         typedef_tables_init();
-    *(size_t *)pool_push(&scope_starts) = pool_count(&entries);
-    cur_depth++;
+    *(size_t *)pool_push(&ts()->scope_starts) = pool_count(&ts()->entries);
+    ts()->cur_depth++;
 }
 
 void typedef_leave_scope(void)
 {
     size_t start;
 
-    if (cur_depth <= 0)
+    if (ts()->cur_depth <= 0)
         return;
-    cur_depth--;
-    start = *(size_t *)pool_at(&scope_starts, pool_count(&scope_starts) - 1);
-    pool_truncate(&scope_starts, pool_count(&scope_starts) - 1);
-    symtab_pop_to(&name_index, start);
-    pool_truncate(&entries, start);
+    ts()->cur_depth--;
+    start = *(size_t *)pool_at(&ts()->scope_starts,
+                                  pool_count(&ts()->scope_starts) - 1);
+    pool_truncate(&ts()->scope_starts, pool_count(&ts()->scope_starts) - 1);
+    symtab_pop_to(&ts()->name_index, start);
+    pool_truncate(&ts()->entries, start);
 }
 
 /* The newest entry of `name` is also the innermost one, because scopes nest. */
 static TypedefEntry *typedef_entry(const char *name)
 {
-    return tables_ready ? symtab_lookup(&name_index, name) : NULL;
+    return ts()->ready ? symtab_lookup(&ts()->name_index, name) : NULL;
 }
 
 int typedef_declared_here(const char *name)
 {
     TypedefEntry *e = typedef_entry(name);
 
-    return e && e->depth == cur_depth;
+    return e && e->depth == ts()->cur_depth;
 }
 
 int typedef_lookup_loc_here(const char *name, SourceLoc *out_loc)
 {
     TypedefEntry *e = typedef_entry(name);
 
-    if (!e || e->depth != cur_depth)
+    if (!e || e->depth != ts()->cur_depth)
         return 0;
     *out_loc = e->loc;
     return 1;
@@ -99,14 +101,14 @@ static TypedefEntry *typedef_push(char *name, Type *ty, SourceLoc loc)
 {
     TypedefEntry *e;
 
-    if (!tables_ready)
+    if (!ts()->ready)
         typedef_tables_init();
-    e = pool_push(&entries);
+    e = pool_push(&ts()->entries);
     e->name = name;
     e->ty = ty;
     e->loc = loc;
-    e->depth = cur_depth;
-    symtab_bind(&name_index, name, e);
+    e->depth = ts()->cur_depth;
+    symtab_bind(&ts()->name_index, name, e);
     return e;
 }
 
@@ -144,13 +146,13 @@ void typedef_hide_name(char *name, SourceLoc loc)
     if (!name)
         return;
     e = typedef_entry(name);
-    if (e && e->depth == cur_depth) {
+    if (e && e->depth == ts()->cur_depth) {
         if (e->is_const) {
             report_redefinition(e, "", name, loc);
             return;
         }
         /* At file scope sema reports the typedef clash; keep the typedef. */
-        if (e->ty && cur_depth == 0)
+        if (e->ty && ts()->cur_depth == 0)
             return;
     }
     typedef_push(name, NULL, loc);
@@ -160,7 +162,7 @@ void typedef_bind_enum_const(char *name, long value, SourceLoc loc)
 {
     TypedefEntry *e = typedef_entry(name);
 
-    if (e && e->depth == cur_depth) {
+    if (e && e->depth == ts()->cur_depth) {
         report_redefinition(e, e->is_const ? "enumerator " : "", name, loc);
         return;
     }
@@ -184,11 +186,12 @@ Enumerator *typedef_scope_constants(void)
     Enumerator *list = NULL;
     size_t i;
 
-    if (cur_depth <= 0)
+    if (ts()->cur_depth <= 0)
         return NULL;
-    i = *(size_t *)pool_at(&scope_starts, pool_count(&scope_starts) - 1);
-    for (; i < pool_count(&entries); i++) {
-        TypedefEntry *e = pool_at(&entries, i);
+    i = *(size_t *)pool_at(&ts()->scope_starts,
+                              pool_count(&ts()->scope_starts) - 1);
+    for (; i < pool_count(&ts()->entries); i++) {
+        TypedefEntry *e = pool_at(&ts()->entries, i);
 
         if (e->is_const) {
             Enumerator *c = enumerator_new(e->name, NULL, e->loc);

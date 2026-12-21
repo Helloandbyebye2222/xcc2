@@ -2,6 +2,7 @@
 
 /* sema_struct.c - Struct and union tag scopes and layout. */
 #include "sema_struct.h"
+#include "ctx.h"
 #include "diag.h"
 #include "arena.h"
 #include "intconst.h"
@@ -26,10 +27,6 @@ typedef struct {
 /* Tag entries live in a pool (stable addresses, no size cap); `index` finds
  * the newest entry of a name in O(1). `scopes` holds the entry count at each
  * open scope's start. */
-static Pool tags;
-static Pool scopes;
-static SymTab tag_index;
-static int tables_ready;
 
 /* A tag declared in a parameter list, to be re-bound in the function body. */
 struct ScopeTag {
@@ -40,12 +37,17 @@ struct ScopeTag {
     ScopeTag *next;
 };
 
+static StructTagState *tg(void)
+{
+    return &xcc_ctx_current()->sema.tags;
+}
+
 static void struct_tables_init(void)
 {
-    pool_init(&tags, sizeof(StructTagEntry));
-    pool_init(&scopes, sizeof(size_t));
-    symtab_init(&tag_index);
-    tables_ready = 1;
+    pool_init(&tg()->tags, sizeof(StructTagEntry));
+    pool_init(&tg()->scopes, sizeof(size_t));
+    symtab_init(&tg()->tag_index);
+    tg()->ready = 1;
 }
 
 void struct_tag_reset(void)
@@ -55,30 +57,30 @@ void struct_tag_reset(void)
 
 void struct_tag_enter_scope(void)
 {
-    if (!tables_ready)
+    if (!tg()->ready)
         struct_tables_init();
-    *(size_t *)pool_push(&scopes) = pool_count(&tags);
+    *(size_t *)pool_push(&tg()->scopes) = pool_count(&tg()->tags);
 }
 
 void struct_tag_leave_scope(void)
 {
     size_t start;
 
-    if (!tables_ready || pool_count(&scopes) == 0)
+    if (!tg()->ready || pool_count(&tg()->scopes) == 0)
         return;
-    start = *(size_t *)pool_at(&scopes, pool_count(&scopes) - 1);
-    pool_truncate(&scopes, pool_count(&scopes) - 1);
-    symtab_pop_to(&tag_index, start);
-    pool_truncate(&tags, start);
+    start = *(size_t *)pool_at(&tg()->scopes, pool_count(&tg()->scopes) - 1);
+    pool_truncate(&tg()->scopes, pool_count(&tg()->scopes) - 1);
+    symtab_pop_to(&tg()->tag_index, start);
+    pool_truncate(&tg()->tags, start);
 }
 
 Type *struct_tag_lookup(const char *tag)
 {
     StructTagEntry *e;
 
-    if (!tables_ready)
+    if (!tg()->ready)
         return NULL;
-    e = symtab_lookup(&tag_index, tag);
+    e = symtab_lookup(&tg()->tag_index, tag);
     return e ? e->ty : NULL;
 }
 
@@ -97,15 +99,15 @@ void struct_tag_register(char *tag, Type *ty, TagKind kind, SourceLoc loc)
 {
     StructTagEntry *e;
 
-    if (!tables_ready)
+    if (!tg()->ready)
         struct_tables_init();
-    e = pool_push(&tags);
+    e = pool_push(&tg()->tags);
     e->tag = tag;
     e->ty = ty;
     e->loc = loc;
     e->kind = kind;
-    e->index = pool_count(&tags) - 1;
-    symtab_bind(&tag_index, tag, e);
+    e->index = pool_count(&tg()->tags) - 1;
+    symtab_bind(&tg()->tag_index, tag, e);
 }
 
 /* Return the existing entry for `tag`, or NULL. Reports a kind mismatch
@@ -119,14 +121,15 @@ static StructTagEntry *struct_tag_entry(const char *tag, TagKind kind,
 
     if (mismatch)
         *mismatch = 0;
-    if (!tables_ready)
+    if (!tg()->ready)
         return NULL;
-    if (current_scope_only && pool_count(&scopes) > 0)
-        first = *(size_t *)pool_at(&scopes, pool_count(&scopes) - 1);
+    if (current_scope_only && pool_count(&tg()->scopes) > 0)
+        first = *(size_t *)pool_at(&tg()->scopes,
+                                   pool_count(&tg()->scopes) - 1);
 
     /* The newest entry of this name is the only candidate: anything in the
      * current scope is newer than everything outside it. */
-    e = symtab_lookup(&tag_index, tag);
+    e = symtab_lookup(&tg()->tag_index, tag);
     if (!e || e->index < first)
         return NULL;
     if (e->kind != kind) {
@@ -278,11 +281,12 @@ ScopeTag *struct_tag_scope_tags(void)
     ScopeTag *list = NULL;
     size_t first;
 
-    if (!tables_ready || pool_count(&scopes) == 0)
+    if (!tg()->ready || pool_count(&tg()->scopes) == 0)
         return NULL;
-    first = *(size_t *)pool_at(&scopes, pool_count(&scopes) - 1);
-    for (size_t i = pool_count(&tags); i > first; i--) {
-        StructTagEntry *e = pool_at(&tags, i - 1);
+    first = *(size_t *)pool_at(&tg()->scopes,
+                                   pool_count(&tg()->scopes) - 1);
+    for (size_t i = pool_count(&tg()->tags); i > first; i--) {
+        StructTagEntry *e = pool_at(&tg()->tags, i - 1);
         ScopeTag *t = arena_alloc(sizeof(*t));
 
         *t = (ScopeTag){ e->tag, e->ty, e->loc, e->kind, list };
@@ -359,8 +363,8 @@ static Type *record_tag_define(char *tag, StructField *fields, int is_union,
     if (ty && type_struct_is_complete(ty)) {
         if (!members_compatible(ty->members, ty->nmembers, members, nmembers)) {
             SourceLoc prev = loc;
-            for (size_t j = 0; j < pool_count(&tags); j++) {
-                StructTagEntry *te = pool_at(&tags, j);
+            for (size_t j = 0; j < pool_count(&tg()->tags); j++) {
+                StructTagEntry *te = pool_at(&tg()->tags, j);
 
                 if (te->ty == ty) {
                     prev = te->loc;
