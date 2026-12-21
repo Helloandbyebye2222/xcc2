@@ -444,7 +444,9 @@ named_type_specifier:
 
 struct_specifier:
     STRUCT struct_tag
-        { $$ = struct_tag_forward($2, LOC(@1)); }
+        /* The lookahead is already read: '{' would have been shifted. */
+        { $$ = yychar == ';' ? struct_tag_declare($2, LOC(@1))
+                             : struct_tag_forward($2, LOC(@1)); }
   | STRUCT struct_tag '{' struct_declaration_list '}'
         { $$ = struct_tag_define($2, $4, LOC(@1)); }
   | STRUCT '{' struct_declaration_list '}'
@@ -453,7 +455,9 @@ struct_specifier:
 
 union_specifier:
     UNION struct_tag
-        { $$ = union_tag_forward($2, LOC(@1)); }
+        /* The lookahead is already read: '{' would have been shifted. */
+        { $$ = yychar == ';' ? union_tag_declare($2, LOC(@1))
+                             : union_tag_forward($2, LOC(@1)); }
   | UNION struct_tag '{' struct_declaration_list '}'
         { $$ = union_tag_define($2, $4, LOC(@1)); }
   | UNION '{' struct_declaration_list '}'

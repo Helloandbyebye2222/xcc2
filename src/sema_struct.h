@@ -17,6 +17,10 @@ void struct_tag_leave_scope(void);
 Type *struct_tag_forward(char *tag, SourceLoc loc);
 Type *union_tag_forward(char *tag, SourceLoc loc);
 
+/* `struct Tag;` alone: declare in the current scope. */
+Type *struct_tag_declare(char *tag, SourceLoc loc);
+Type *union_tag_declare(char *tag, SourceLoc loc);
+
 /* `struct Tag { ... }` / `union Tag { ... }` — complete or error on redef. */
 Type *struct_tag_define(char *tag, StructField *fields, SourceLoc loc);
 Type *union_tag_define(char *tag, StructField *fields, SourceLoc loc);

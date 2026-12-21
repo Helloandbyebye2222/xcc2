@@ -314,6 +314,23 @@ static Type *record_tag_forward(char *tag, int is_union, SourceLoc loc)
     return ty;
 }
 
+/* A bare `struct Tag;` declares the tag in the current scope, hiding any
+ * outer one (C89 3.5.2.3). */
+static Type *record_tag_declare(char *tag, int is_union, SourceLoc loc)
+{
+    TagKind kind = is_union ? TAG_UNION : TAG_STRUCT;
+    int mismatch = 0;
+    StructTagEntry *e = struct_tag_entry(tag, kind, loc, 1, &mismatch);
+    Type *ty;
+
+    if (e && !mismatch)
+        return e->ty;
+    ty = struct_type_new(tag, is_union);
+    if (!mismatch)
+        struct_tag_register(tag, ty, kind, loc);
+    return ty;
+}
+
 static Type *record_tag_define(char *tag, StructField *fields, int is_union,
                                SourceLoc loc)
 {
@@ -382,6 +399,16 @@ Type *struct_tag_forward(char *tag, SourceLoc loc)
 Type *union_tag_forward(char *tag, SourceLoc loc)
 {
     return record_tag_forward(tag, 1, loc);
+}
+
+Type *struct_tag_declare(char *tag, SourceLoc loc)
+{
+    return record_tag_declare(tag, 0, loc);
+}
+
+Type *union_tag_declare(char *tag, SourceLoc loc)
+{
+    return record_tag_declare(tag, 1, loc);
 }
 
 Type *struct_tag_define(char *tag, StructField *fields, SourceLoc loc)
