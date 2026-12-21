@@ -8,6 +8,7 @@
 
 #include "arena.h"
 #include "diag.h"
+#include "xmem.h"
 
 #include <errno.h>
 #include <stdio.h>
@@ -76,7 +77,7 @@ CppIncludeResolver *cpp_include_resolver_create(
 
 static char *copy_text(const char *text, size_t len)
 {
-    char *copy = malloc(len + 1);
+    char *copy = xcc_malloc(len + 1);
 
     if (!copy)
         diag_fatal("out of memory searching for header");
@@ -105,7 +106,7 @@ static char *join_path(const char *directory, const char *name)
     size_t dir_len = strlen(directory);
     size_t name_len = strlen(name);
     int separator = dir_len != 0 && directory[dir_len - 1] != '/';
-    char *path = malloc(dir_len + (size_t)separator + name_len + 1);
+    char *path = xcc_malloc(dir_len + (size_t)separator + name_len + 1);
 
     if (!path)
         diag_fatal("out of memory searching for header");
@@ -136,7 +137,7 @@ static SourceFile *try_path(CppIncludeResolver *resolver, SourceLoc include_loc,
 
     if (cached)
         return source_include_view(cached, path, include_loc, is_system);
-    file = fopen(path, "rb");
+    file = xcc_fopen(path, "rb");
     if (!file) {
         if (errno != ENOENT && errno != ENOTDIR) {
             diag_error_at(include_loc, "cannot open header '%s': %s",
@@ -146,7 +147,7 @@ static SourceFile *try_path(CppIncludeResolver *resolver, SourceLoc include_loc,
         return NULL;
     }
     source = source_read(file, path);
-    fclose(file);
+    xcc_fclose(file);
     cache_source(resolver, source);
     return source_include_view(source, path, include_loc, is_system);
 }
@@ -161,7 +162,7 @@ static SourceFile *search_dirs(CppIncludeResolver *resolver,
         SourceFile *source = try_path(resolver, include_loc, path,
                                       is_system, hard_error);
 
-        free(path);
+        xcc_free(path);
         if (source || *hard_error)
             return source;
     }
@@ -189,8 +190,8 @@ SourceFile *cpp_include_resolve(CppIncludeResolver *resolver,
 
         source = try_path(resolver, include_loc, path,
                           source_is_system_header(including), &hard_error);
-        free(path);
-        free(directory);
+        xcc_free(path);
+        xcc_free(directory);
     }
     if (!source && !hard_error && quoted)
         source = search_dirs(resolver, resolver->quote_dirs,

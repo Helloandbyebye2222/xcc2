@@ -5,6 +5,7 @@
  * Rewrites multiplies by constant powers of two as shifts, and divides and
  * modulo by them as dedicated signed/unsigned power-of-two operations. */
 #include "lir_strength_reduce.h"
+#include "xmem.h"
 
 #include <stdlib.h>
 
@@ -54,8 +55,8 @@ int lir_strength_reduce_function(LirFn *lf)
     for (int b = 0; b < lf->nblocks; b++) {
         LirBlock *block = &lf->blocks[b];
         size_t nvalues = lf->nvreg > 0 ? (size_t)lf->nvreg : 1;
-        unsigned char *known = calloc(nvalues, sizeof(*known));
-        long *values = calloc(nvalues, sizeof(*values));
+        unsigned char *known = xcc_calloc(nvalues, sizeof(*known));
+        long *values = xcc_calloc(nvalues, sizeof(*values));
 
         if (!known || !values)
             abort();
@@ -101,8 +102,8 @@ int lir_strength_reduce_function(LirFn *lf)
                 known[ins->dst] = 0;
             }
         }
-        free(values);
-        free(known);
+        xcc_free(values);
+        xcc_free(known);
     }
     return changed;
 }

@@ -80,7 +80,8 @@ $(BUILD)/abi-classify-test: tests/abi/classify_test.c $(BUILD)/abi_sysv_amd64.o 
 # Context unit tests (links the context, arena and diagnostics modules).
 $(BUILD)/ctx-test: tests/ctx/ctx_test.c $(BUILD)/abi_sysv_amd64.o $(BUILD)/type.o \
                    $(BUILD)/arena.o $(BUILD)/ctx.o $(BUILD)/diag.o \
-                   $(BUILD)/source.o
+                   $(BUILD)/source.o $(BUILD)/cpp/cpp.o $(BUILD)/cpp/macro.o \
+                   $(BUILD)/cpp/expr.o $(BUILD)/cpp/include.o
 	$(CC) $(CFLAGS) $(CPPFLAGS) $^ -o $@
 
 test: $(BIN) $(BUILD)/lir-tests $(BUILD)/abi-classify-test $(BUILD)/ctx-test
@@ -101,13 +102,15 @@ stress: $(BIN)
 	./tests/stress/run-stress.sh
 
 # ASan + UBSan build in its own directory, then the full test suite and the
-# stress set against it. Leak detection is off: the compiler never frees its
-# arena before exit, so LeakSanitizer would flag every run.
+# stress set against it. Leak detection is off for the compiler runs: the
+# driver never frees its arena before exit, so LeakSanitizer would flag every
+# run. The context test frees what it creates, so it runs with leaks on.
 SAN_FLAGS = -std=c11 -Wall -Wextra -g -O1 -fno-omit-frame-pointer \
             -fsanitize=address,undefined -fno-sanitize-recover=undefined
 sanitize:
-	$(MAKE) BUILD=build-san BIN=xcc-san CFLAGS="$(SAN_FLAGS)" xcc-san build-san/lir-tests
+	$(MAKE) BUILD=build-san BIN=xcc-san CFLAGS="$(SAN_FLAGS)" xcc-san build-san/lir-tests build-san/ctx-test
 	ASAN_OPTIONS=detect_leaks=0 XCC=./xcc-san ./build-san/lir-tests
+	ASAN_OPTIONS=detect_leaks=1 ./build-san/ctx-test
 	ASAN_OPTIONS=detect_leaks=0 XCC=./xcc-san ./tests/run.sh
 	ASAN_OPTIONS=detect_leaks=0 XCC=./xcc-san ./tests/run-cpp.sh
 	ASAN_OPTIONS=detect_leaks=0 XCC=./xcc-san ./tests/run-cpp-driver.sh

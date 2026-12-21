@@ -8,6 +8,7 @@
 
 #include "arena.h"
 #include "diag.h"
+#include "xmem.h"
 
 #include <errno.h>
 #include <stdio.h>
@@ -100,7 +101,7 @@ static void append_token(CppToken **tokens, size_t *len, size_t *cap,
 {
     if (*len == *cap) {
         size_t new_cap = *cap ? *cap * 2 : 8;
-        CppToken *new_tokens = realloc(*tokens,
+        CppToken *new_tokens = xcc_realloc(*tokens,
                                        new_cap * sizeof(*new_tokens));
         if (!new_tokens)
             diag_fatal("out of memory expanding macro");
@@ -115,7 +116,7 @@ static void append_substitute(SubstituteToken **tokens, size_t *len,
 {
     if (*len == *cap) {
         size_t new_cap = *cap ? *cap * 2 : 8;
-        SubstituteToken *new_tokens = realloc(
+        SubstituteToken *new_tokens = xcc_realloc(
             *tokens, new_cap * sizeof(*new_tokens));
         if (!new_tokens)
             diag_fatal("out of memory substituting macro arguments");
@@ -610,13 +611,13 @@ static int collect_arguments(Macro *macro, CppMacroStream *stream,
                 *out_close = token;
                 if (argument_count == 0 && current_len == 0 &&
                     macro->parameter_count == 0) {
-                    free(current);
+                    xcc_free(current);
                     *out_arguments = NULL;
                     return 1;
                 }
                 if (argument_count == argument_cap) {
                     size_t new_cap = argument_cap ? argument_cap * 2 : 4;
-                    Argument *new_args = realloc(
+                    Argument *new_args = xcc_realloc(
                         arguments, new_cap * sizeof(*new_args));
                     if (!new_args)
                         diag_fatal("out of memory collecting macro arguments");
@@ -632,7 +633,7 @@ static int collect_arguments(Macro *macro, CppMacroStream *stream,
         } else if (token_is(&token, ",") && depth == 0) {
             if (argument_count == argument_cap) {
                 size_t new_cap = argument_cap ? argument_cap * 2 : 4;
-                Argument *new_args = realloc(
+                Argument *new_args = xcc_realloc(
                     arguments, new_cap * sizeof(*new_args));
                 if (!new_args)
                     diag_fatal("out of memory collecting macro arguments");
@@ -662,12 +663,12 @@ static int collect_arguments(Macro *macro, CppMacroStream *stream,
     return 1;
 
 fail:
-    free(current);
+    xcc_free(current);
     for (size_t i = 0; i < argument_count; i++) {
-        free(arguments[i].raw);
-        free(arguments[i].expanded);
+        xcc_free(arguments[i].raw);
+        xcc_free(arguments[i].expanded);
     }
-    free(arguments);
+    xcc_free(arguments);
     return 0;
 }
 
@@ -778,7 +779,7 @@ static CppToken *substitute(CppMacros *macros, Macro *macro,
         output[0].starts_line = invocation.starts_line;
         output[0].leading_space = invocation.leading_space;
     }
-    free(substituted);
+    xcc_free(substituted);
     *out_len = output_len;
     return output;
 }
@@ -899,7 +900,7 @@ int cpp_macros_expand(CppMacros *macros, CppMacroStream *stream,
         next = stream->next(stream->ctx);
         if (looked_len == looked_cap) {
             size_t new_cap = looked_cap ? looked_cap * 2 : 4;
-            CppStreamToken *new_tokens = realloc(
+            CppStreamToken *new_tokens = xcc_realloc(
                 looked, new_cap * sizeof(*new_tokens));
             if (!new_tokens)
                 diag_fatal("out of memory looking ahead for macro invocation");
@@ -911,10 +912,10 @@ int cpp_macros_expand(CppMacros *macros, CppMacroStream *stream,
     if (!token_is(&next.token, "(")) {
         for (size_t i = looked_len; i > 0; i--)
             stream->unget(stream->ctx, looked[i - 1]);
-        free(looked);
+        xcc_free(looked);
         return 0;
     }
-    free(looked);
+    xcc_free(looked);
 
     Argument *arguments = NULL;
     CppToken close;
@@ -923,14 +924,14 @@ int cpp_macros_expand(CppMacros *macros, CppMacroStream *stream,
     replacement = substitute(macros, macro, invocation.token, close,
                              arguments, &replacement_len);
     for (size_t i = 0; i < macro->parameter_count; i++) {
-        free(arguments[i].raw);
-        free(arguments[i].expanded);
+        xcc_free(arguments[i].raw);
+        xcc_free(arguments[i].expanded);
     }
-    free(arguments);
+    xcc_free(arguments);
     {
         CppToken *arena_replacement = copy_to_arena(replacement,
                                                     replacement_len);
-        free(replacement);
+        xcc_free(replacement);
         stream->push(stream->ctx, arena_replacement, replacement_len);
     }
     return 1;

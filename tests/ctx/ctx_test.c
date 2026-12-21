@@ -1,13 +1,20 @@
 /* SPDX-License-Identifier: MIT */
 /* Unit tests for XccCtx: lifetime, independence of two contexts used one
  * after another, and the arena cap test hook. */
+#define _POSIX_C_SOURCE 200809L
 #include "abi_sysv_amd64.h"
 #include "arena.h"
+#include "cpp/cpp.h"
 #include "ctx.h"
 #include "diag.h"
+#include "source.h"
+#include "xmem.h"
 
+#include <setjmp.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 static int failures;
 
@@ -93,11 +100,178 @@ static void test_arena_per_context(void)
     xcc_ctx_free(a);
 }
 
+static void test_tracked_heap(void)
+{
+    XccCtx *ctx = xcc_ctx_create();
+    XccCtx *prev = xcc_ctx_enter(ctx);
+    char *a = xcc_malloc(100);
+    char *b = xcc_calloc(10, 10);
+    char *c = xcc_malloc(5);
+    FILE *f = xcc_fopen("/dev/null", "r");
+    int i;
+
+    CHECK(a && b && c && f);
+    for (i = 0; i < 100; i++)
+        CHECK(b[i] == 0);
+    memset(a, 1, 100);
+    a = xcc_realloc(a, 5000);
+    CHECK(a && a[99] == 1);
+    xcc_free(b);
+    CHECK(ctx->heap_bytes == 5000 + 5);
+    xcc_free(NULL);
+    /* a, c and f stay live: xcc_ctx_free must release them (leak check) */
+    xcc_ctx_enter(prev);
+    xcc_ctx_free(ctx);
+
+    /* a block is freed against its owner even if another context is current */
+    ctx = xcc_ctx_create();
+    prev = xcc_ctx_enter(ctx);
+    a = xcc_malloc(64);
+    {
+        XccCtx *other = xcc_ctx_create();
+
+        xcc_ctx_enter(other);
+        xcc_free(a);
+        CHECK(ctx->heap_bytes == 0 && other->heap_bytes == 0);
+        xcc_ctx_enter(prev);
+        xcc_ctx_free(other);
+    }
+    xcc_ctx_free(ctx);
+}
+
+static void test_arena_cap_fatal(void)
+{
+    XccCtx *ctx = xcc_ctx_create();
+    XccCtx *prev = xcc_ctx_enter(ctx);
+    FILE *quiet = quiet_stream(ctx);
+    jmp_buf jb;
+    volatile int fatal = 0;
+
+    xcc_ctx_set_alloc_limit(ctx, 3 * (1 << 16));
+    xcc_ctx_set_fatal_jmp(ctx, &jb);
+    if (setjmp(jb) == 0) {
+        int i;
+
+        for (i = 0; i < 100; i++)
+            (void)arena_alloc(1 << 15);
+    } else {
+        fatal = 1;
+    }
+    CHECK(fatal);
+    CHECK(xcc_ctx_fatal_raised(ctx));
+    xcc_ctx_enter(prev);
+    xcc_ctx_free(ctx);
+    fclose(quiet);
+}
+
+/* Preprocess a macro-heavy source that includes a header, with the tracked
+ * heap capped at 'limit' bytes. A small cap makes diag_fatal fire somewhere
+ * in the preprocessor with temporaries and files live; the context must
+ * unwind and release everything. Returns 1 if the run was fatal. */
+static const char CPP_SRC[] =
+    "#include \"h.h\"\n"
+    "#define A(x) x + x\n"
+    "#define B(x) A(A(x))\n"
+    "#define C(x) B(B(x))\n"
+    "#if defined(C) && C(1) > 3\n"
+    "int v = C(FROM_H(3));\n"
+    "#else\n"
+    "int w;\n"
+    "#endif\n"
+    "#define LIST(a, b, c, d, e) a b c d e\n"
+    "int z = LIST(1, 2, 3, 4, 5);\n";
+
+static int cpp_run(const char *dir, size_t limit, char *buf, size_t cap)
+{
+    XccCtx *ctx = xcc_ctx_create();
+    XccCtx *prev = xcc_ctx_enter(ctx);
+    FILE *volatile in = NULL;
+    FILE *volatile out = NULL;
+    FILE *quiet = quiet_stream(ctx);
+    const char *quote[1];
+    CppOptions opts;
+    jmp_buf jb;
+    volatile int fatal = 0;
+    size_t n = 0;
+
+    memset(&opts, 0, sizeof(opts));
+    quote[0] = dir;
+    opts.quote_dirs = quote;
+    opts.quote_dir_count = 1;
+    xcc_ctx_set_heap_limit(ctx, limit);
+    xcc_ctx_set_fatal_jmp(ctx, &jb);
+    if (setjmp(jb) == 0) {
+        SourceFile *src;
+
+        in = fmemopen((void *)CPP_SRC, sizeof(CPP_SRC) - 1, "r");
+        out = tmpfile();
+        src = source_read(in, "test.c");
+        fclose(in);
+        in = NULL;
+        cpp_emit(cpp_create(src, &opts), out);
+        fflush(out);
+        rewind(out);
+        n = fread(buf, 1, cap - 1, out);
+    } else {
+        fatal = 1;
+    }
+    buf[n] = 0;
+    if (in)
+        fclose(in);
+    if (out)
+        fclose(out);
+    CHECK(xcc_ctx_fatal_raised(ctx) == fatal);
+    CHECK(ctx->diag.nest_depth == 0);
+    xcc_ctx_enter(prev);
+    xcc_ctx_free(ctx);
+    fclose(quiet);
+    return fatal;
+}
+
+static void test_fatal_unwinds_cpp(void)
+{
+    char dir[] = "/tmp/xcc-ctx-XXXXXX";
+    char path[64];
+    char ref[4096], got[4096];
+    FILE *h;
+    size_t limit;
+    int fatals = 0, completes = 0;
+
+    CHECK(mkdtemp(dir) != NULL);
+    snprintf(path, sizeof(path), "%s/h.h", dir);
+    h = fopen(path, "w");
+    CHECK(h != NULL);
+    fputs("#define FROM_H(x) (x * 2)\n", h);
+    fclose(h);
+
+    CHECK(cpp_run(dir, 0, ref, sizeof(ref)) == 0);
+    CHECK(strstr(ref, "int z = 1 2 3 4 5 ;") != NULL);
+
+    for (limit = 1; limit < 400000; limit += 1 + limit / 48) {
+        int fatal = cpp_run(dir, limit, got, sizeof(got));
+
+        if (fatal) {
+            fatals++;
+        } else {
+            completes++;
+            CHECK(strcmp(got, ref) == 0);
+        }
+    }
+    CHECK(fatals > 20);
+    CHECK(completes > 5);
+    printf("ctx: cpp fatal sweep: %d fatal, %d completed\n", fatals, completes);
+    unlink(path);
+    rmdir(dir);
+}
+
 int main(void)
 {
     test_default_context();
     test_independent_state();
     test_arena_per_context();
+    test_tracked_heap();
+    test_arena_cap_fatal();
+    test_fatal_unwinds_cpp();
     if (failures) {
         printf("%d ctx checks failed\n", failures);
         return 1;

@@ -4,6 +4,7 @@
 
 #include "diag.h"
 
+#include <setjmp.h>
 #include <stddef.h>
 #include <stdio.h>
 
@@ -58,10 +59,19 @@ typedef struct {
     const char *sgr_note;
 } XccDiagState;
 
+typedef struct XccHeapHdr XccHeapHdr;
+typedef struct XccFileNode XccFileNode;
+
 struct XccCtx {
     XccArena arena;
     XccDiagState diag;
     int abi_compat;     /* AbiCompat; kept as int to avoid a header cycle */
+    XccHeapHdr *heap;   /* live xcc_malloc blocks, see xmem.h */
+    size_t heap_bytes;  /* payload bytes of the live blocks */
+    size_t heap_limit;  /* 0 = unlimited; test hook, see below */
+    XccFileNode *files; /* open xcc_fopen files */
+    jmp_buf *fatal_jmp; /* where diag_fatal returns to; NULL = exit(1) */
+    int fatal_raised;   /* set by diag_fatal; the context is then poisoned */
 };
 
 /* Create a context with its own empty arena and default diagnostics options.
@@ -83,9 +93,28 @@ XccCtx *xcc_ctx_current(void);
 /* Free the calling thread's default context, if it was ever created. */
 void xcc_ctx_free_default(void);
 
+/* Make diag_fatal() return to a caller instead of exiting the process: it
+ * longjmps to *jb. The caller owns the setjmp. Pass NULL to restore exit(1).
+ * After a fatal error the context is poisoned: the only valid operations are
+ * xcc_ctx_release_resources() and xcc_ctx_free(). Locals that the caller
+ * changes after setjmp() and reads after the jump must be volatile. */
+void xcc_ctx_set_fatal_jmp(XccCtx *ctx, jmp_buf *jb);
+
+/* Nonzero once diag_fatal() has fired on this context. */
+int xcc_ctx_fatal_raised(const XccCtx *ctx);
+
+/* Free every block from xcc_malloc and close every file from xcc_fopen that
+ * is still live. xcc_ctx_free() does this too. */
+void xcc_ctx_release_resources(XccCtx *ctx);
+
 /* Test hook: cap the bytes the arena may obtain from malloc (0 = no cap).
  * Going over the cap is reported like running out of memory. */
 void xcc_ctx_set_alloc_limit(XccCtx *ctx, size_t bytes);
+
+/* Test hook: cap the live payload bytes of xcc_malloc blocks (0 = no cap).
+ * Past the cap xcc_malloc, xcc_calloc and xcc_realloc return NULL, which
+ * drives the "out of memory" paths of the preprocessor. */
+void xcc_ctx_set_heap_limit(XccCtx *ctx, size_t bytes);
 
 /* Implemented in diag.c: fill a diagnostics state with default options. */
 void diag_state_init(XccDiagState *d);

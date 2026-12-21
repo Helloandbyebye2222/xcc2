@@ -398,6 +398,15 @@ void diag_fatal(const char *fmt, ...)
     va_start(ap, fmt);
     diag_vemit_plain("error", ds()->sgr_error, fmt, ap);
     va_end(ap);
+
+    {
+        XccCtx *ctx = xcc_ctx_current();
+
+        ctx->fatal_raised = 1;
+        ctx->diag.nest_depth = 0;
+        if (ctx->fatal_jmp)
+            longjmp(*ctx->fatal_jmp, 1);
+    }
     exit(1);
 }
 

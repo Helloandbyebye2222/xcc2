@@ -9,6 +9,7 @@
 
 #include "arena.h"
 #include "diag.h"
+#include "xmem.h"
 
 #include <stdint.h>
 #include <stdlib.h>
@@ -41,7 +42,7 @@ static void append_byte(unsigned char **buf, size_t *len, size_t *cap, int ch)
 
         if (new_cap < *cap || new_cap == SIZE_MAX)
             diag_fatal("source file is too large");
-        new_buf = realloc(*buf, new_cap);
+        new_buf = xcc_realloc(*buf, new_cap);
         if (!new_buf)
             diag_fatal("out of memory reading source");
         *buf = new_buf;
@@ -124,7 +125,7 @@ SourceFile *source_read(FILE *in, const char *name)
             free(canonical);
         }
     }
-    free(tmp);
+    xcc_free(tmp);
     return source;
 }
 

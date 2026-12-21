@@ -12,6 +12,7 @@
 
 #include "arena.h"
 #include "diag.h"
+#include "xmem.h"
 
 #include <errno.h>
 #include <stdio.h>
@@ -192,7 +193,7 @@ static void append_command_text(char **text, size_t *len, size_t *cap,
             else
                 new_cap *= 2;
         }
-        new_text = realloc(*text, new_cap);
+        new_text = xcc_realloc(*text, new_cap);
         if (!new_text)
             diag_fatal("out of memory recording command-line macros");
         *text = new_text;
@@ -242,7 +243,7 @@ static SourceFile *create_command_source(const CppAction *actions,
     {
         SourceFile *source = source_create((const unsigned char *)text, len,
                                            "<command-line>");
-        free(text);
+        xcc_free(text);
         return source;
     }
 }
@@ -495,7 +496,7 @@ static void append_token(CppToken **tokens, size_t *len, size_t *cap,
 {
     if (*len == *cap) {
         size_t new_cap = *cap ? *cap * 2 : 8;
-        CppToken *new_tokens = realloc(*tokens,
+        CppToken *new_tokens = xcc_realloc(*tokens,
                                        new_cap * sizeof(*new_tokens));
         if (!new_tokens)
             diag_fatal("out of memory reading preprocessing directive");
@@ -537,7 +538,7 @@ static void define_macro(Cpp *cpp, SourceLoc directive_loc)
                                   "macro parameter must be an identifier");
                     if (token.kind != CPP_NEWLINE && token.kind != CPP_EOF)
                         consume_directive_line(cpp);
-                    free(parameters);
+                    xcc_free(parameters);
                     return;
                 }
                 append_token(&parameters, &parameter_count, &parameter_cap,
@@ -550,7 +551,7 @@ static void define_macro(Cpp *cpp, SourceLoc directive_loc)
                                   "expected ',' or ')' in macro parameter list");
                     if (token.kind != CPP_NEWLINE && token.kind != CPP_EOF)
                         consume_directive_line(cpp);
-                    free(parameters);
+                    xcc_free(parameters);
                     return;
                 }
                 token = scan_next(cpp);
@@ -566,8 +567,8 @@ static void define_macro(Cpp *cpp, SourceLoc directive_loc)
     }
     cpp_macros_define(cpp->macros, name, function_like, parameters,
                       parameter_count, replacement, replacement_len);
-    free(parameters);
-    free(replacement);
+    xcc_free(parameters);
+    xcc_free(replacement);
 }
 
 static void undef_macro(Cpp *cpp, SourceLoc directive_loc)
@@ -610,7 +611,7 @@ static CppToken *read_directive_line(Cpp *cpp, size_t *out_len)
 
 static char *copy_text(const char *text, size_t len)
 {
-    char *copy = malloc(len + 1);
+    char *copy = xcc_malloc(len + 1);
 
     if (!copy)
         diag_fatal("out of memory processing #include");
@@ -645,7 +646,7 @@ static int parse_header_operand(const CppToken *tokens, size_t len,
         }
         if (!name_len)
             return 0;
-        name = malloc(name_len + 1);
+        name = xcc_malloc(name_len + 1);
         if (!name)
             diag_fatal("out of memory processing #include");
         for (size_t i = 1; i + 1 < len; i++) {
@@ -698,8 +699,8 @@ static void handle_include(Cpp *cpp, CppToken directive)
                                             &expanded_len);
         if (!parse_header_operand(expanded, expanded_len, &name, &quoted)) {
             diag_error_at(operand.loc, "invalid #include operand");
-            free(expanded);
-            free(tokens);
+            xcc_free(expanded);
+            xcc_free(tokens);
             return;
         }
     }
@@ -709,17 +710,17 @@ static void handle_include(Cpp *cpp, CppToken directive)
         if (cpp->include_depth >= CPP_INCLUDE_DEPTH_LIMIT) {
             diag_error_at(operand.loc, "maximum include depth of %d exceeded",
                           CPP_INCLUDE_DEPTH_LIMIT);
-            free(name);
-            free(expanded);
-            free(tokens);
+            xcc_free(name);
+            xcc_free(expanded);
+            xcc_free(tokens);
             return;
         }
         cpp->input = create_input(source, cpp->input, cpp->conditionals, 1, 1);
         cpp->include_depth++;
     }
-    free(name);
-    free(expanded);
-    free(tokens);
+    xcc_free(name);
+    xcc_free(expanded);
+    xcc_free(tokens);
 }
 
 static int cpp_active(const Cpp *cpp)
@@ -758,27 +759,27 @@ static int resolve_defined(Cpp *cpp, const CppToken *tokens, size_t len,
         }
         if (++i >= len) {
             diag_error_at(token.loc, "'defined' requires an identifier");
-            free(result);
+            xcc_free(result);
             return 0;
         }
         if (token_is(&tokens[i], "(")) {
             parenthesized = 1;
             if (++i >= len) {
                 diag_error_at(token.loc, "'defined' requires an identifier");
-                free(result);
+                xcc_free(result);
                 return 0;
             }
         }
         name = tokens[i];
         if (name.kind != CPP_IDENT) {
             diag_error_at(name.loc, "'defined' requires an identifier");
-            free(result);
+            xcc_free(result);
             return 0;
         }
         if (parenthesized && (++i >= len || !token_is(&tokens[i], ")"))) {
             SourceLoc loc = i < len ? tokens[i].loc : name.loc;
             diag_error_at(loc, "expected ')' after 'defined'");
-            free(result);
+            xcc_free(result);
             return 0;
         }
         token.kind = CPP_NUMBER;
@@ -815,8 +816,8 @@ static int evaluate_condition(Cpp *cpp, SourceLoc directive_loc,
                       "expected expression after conditional directive");
     else
         cpp_eval_condition(expanded, expanded_len, &selected);
-    free(expanded);
-    free(resolved);
+    xcc_free(expanded);
+    xcc_free(resolved);
     return selected;
 }
 
@@ -829,7 +830,7 @@ static void handle_if(Cpp *cpp, CppToken directive)
                  ? evaluate_condition(cpp, directive.loc, tokens, len) : 0;
 
     push_conditional(cpp, parent_active, selected, directive.loc);
-    free(tokens);
+    xcc_free(tokens);
 }
 
 static void handle_ifdef(Cpp *cpp, CppToken directive, int negate)
@@ -850,7 +851,7 @@ static void handle_ifdef(Cpp *cpp, CppToken directive, int negate)
         }
     }
     push_conditional(cpp, parent_active, selected, directive.loc);
-    free(tokens);
+    xcc_free(tokens);
 }
 
 static void handle_elif(Cpp *cpp, CppToken directive)
@@ -862,13 +863,13 @@ static void handle_elif(Cpp *cpp, CppToken directive)
 
     if (!conditional || conditional == cpp->input->conditional_base) {
         diag_error_at(directive.loc, "#elif without matching #if");
-        free(tokens);
+        xcc_free(tokens);
         return;
     }
     if (conditional->saw_else) {
         diag_error_at(directive.loc, "#elif after #else");
         conditional->branch_active = 0;
-        free(tokens);
+        xcc_free(tokens);
         return;
     }
     if (conditional->parent_active && !conditional->branch_taken)
@@ -877,7 +878,7 @@ static void handle_elif(Cpp *cpp, CppToken directive)
                                  !conditional->branch_taken && selected;
     if (conditional->branch_active)
         conditional->branch_taken = 1;
-    free(tokens);
+    xcc_free(tokens);
 }
 
 static void reject_extra_tokens(CppToken directive, CppToken *tokens,
@@ -895,7 +896,7 @@ static void handle_else(Cpp *cpp, CppToken directive)
     Conditional *conditional = cpp->conditionals;
 
     reject_extra_tokens(directive, tokens, len);
-    free(tokens);
+    xcc_free(tokens);
     if (!conditional || conditional == cpp->input->conditional_base) {
         diag_error_at(directive.loc, "#else without matching #if");
         return;
@@ -917,7 +918,7 @@ static void handle_endif(Cpp *cpp, CppToken directive)
     CppToken *tokens = read_directive_line(cpp, &len);
 
     reject_extra_tokens(directive, tokens, len);
-    free(tokens);
+    xcc_free(tokens);
     if (!cpp->conditionals ||
         cpp->conditionals == cpp->input->conditional_base) {
         diag_error_at(directive.loc, "#endif without matching #if");
@@ -951,7 +952,7 @@ static void handle_error(Cpp *cpp, CppToken directive)
     }
     if (message_len == (size_t)-1)
         diag_fatal("#error message is too large");
-    message = malloc(message_len + 1);
+    message = xcc_malloc(message_len + 1);
     if (!message)
         diag_fatal("out of memory processing #error directive");
     memcpy(message + at, "#error", 6);
@@ -966,8 +967,8 @@ static void handle_error(Cpp *cpp, CppToken directive)
     }
     message[at] = '\0';
     diag_error_at(directive.loc, "%s", message);
-    free(message);
-    free(tokens);
+    xcc_free(message);
+    xcc_free(tokens);
 }
 
 static char *parse_line_filename(CppToken token)
@@ -1059,8 +1060,8 @@ static void handle_line(Cpp *cpp, CppToken directive)
                                                 input->line_bias);
 
 done:
-    free(expanded);
-    free(tokens);
+    xcc_free(expanded);
+    xcc_free(tokens);
 }
 
 static void handle_pragma_once(Cpp *cpp, const CppToken *tokens, size_t len)
@@ -1103,7 +1104,7 @@ static void handle_pragma_message(Cpp *cpp, const CppToken *tokens, size_t len)
     }
     if (message_len == (size_t)-1)
         diag_fatal("#pragma message is too large");
-    message = malloc(message_len + 1);
+    message = xcc_malloc(message_len + 1);
     if (!message)
         diag_fatal("out of memory processing #pragma message");
     for (size_t i = first; i < last; i++) {
@@ -1114,14 +1115,14 @@ static void handle_pragma_message(Cpp *cpp, const CppToken *tokens, size_t len)
     }
     message[at] = '\0';
     diag_note_at(tokens[0].loc, "#pragma message: %s", message);
-    free(message);
-    free(expanded);
+    xcc_free(message);
+    xcc_free(expanded);
     return;
 
 malformed:
     diag_warn(W_PRAGMAS, tokens[0].loc,
               "malformed #pragma message: expected string literal");
-    free(expanded);
+    xcc_free(expanded);
 }
 
 static const PragmaSpec pragma_specs[] = {
@@ -1144,7 +1145,7 @@ static void handle_pragma(Cpp *cpp)
             }
         }
     }
-    free(tokens);
+    xcc_free(tokens);
 }
 
 static void handle_directive(Cpp *cpp, SourceLoc hash_loc)

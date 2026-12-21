@@ -7,6 +7,7 @@
 #include "cpp/expr.h"
 
 #include "diag.h"
+#include "xmem.h"
 
 #include <errno.h>
 #include <limits.h>
@@ -155,7 +156,7 @@ static int parse_integer(Parser *parser, const CppToken *token,
             }
     }
 
-    spelling = malloc(digits + 1);
+    spelling = xcc_malloc(digits + 1);
     if (!spelling)
         diag_fatal("out of memory parsing #if expression");
     memcpy(spelling, token->text, digits);
@@ -164,7 +165,7 @@ static int parse_integer(Parser *parser, const CppToken *token,
     value = strtoul(spelling, &end, base);
     {
         int consumed_all = *end == '\0';
-        free(spelling);
+        xcc_free(spelling);
         if (errno == ERANGE || !consumed_all ||
             (!seen_u && base == 10 && value > (unsigned long)LONG_MAX)) {
             expression_error(parser, token->loc,
