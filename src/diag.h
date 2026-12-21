@@ -5,12 +5,14 @@
 #include "token.h"
 #include <stdio.h>
 
-/* All diagnostics go to stderr (stdout is reserved for the .s output).
- * Errors increment diag_error_count and make xcc exit nonzero.
- * Warnings increment diag_warning_count but do not affect the exit code
- * unless promoted via -Werror. Notes never increment either count. */
-extern int diag_error_count;
-extern int diag_warning_count;
+/* All diagnostics go to the current context's diagnostic stream, stderr by
+ * default (stdout is reserved for the .s output). Errors increment the
+ * error count and make xcc exit nonzero. Warnings increment the warning count
+ * but do not affect the exit code unless promoted via -Werror. Notes never
+ * increment either count. Counts and -W settings belong to the current
+ * context (ctx.h). */
+int diag_errors(void);
+int diag_warnings(void);
 
 typedef enum {
     W_IMPLICIT_FUNCTION_DECLARATION,

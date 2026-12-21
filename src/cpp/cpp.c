@@ -1335,5 +1335,5 @@ int cpp_emit(Cpp *cpp, FILE *out)
         diag_error("failed writing preprocessed output: %s", strerror(errno));
         return 0;
     }
-    return diag_error_count == 0;
+    return diag_errors() == 0;
 }

@@ -154,7 +154,7 @@ static int compile_one(const char *inpath, const char *outpath,
     FILE *in = stdin;
     FILE *out = stdout;
     SourceFile *source;
-    int errors_before = diag_error_count;
+    int errors_before = diag_errors();
     int ok = 0;
 
     reset_translation_unit();
@@ -184,14 +184,14 @@ static int compile_one(const char *inpath, const char *outpath,
     }
 
     lexer_set_source(source, cpp_options);
-    if (yyparse() != 0 || diag_error_count > errors_before)
+    if (yyparse() != 0 || diag_errors() > errors_before)
         goto done;
     if (!g_program) {
         diag_error("empty translation unit");
         goto done;
     }
     sema(g_program);
-    if (diag_error_count > errors_before)
+    if (diag_errors() > errors_before)
         goto done;
     ast_optimize_program(external_functions(g_program));
 
@@ -246,7 +246,7 @@ done:
     }
     reset_translation_unit();
     arena_free_all();
-    return ok && diag_error_count == errors_before;
+    return ok && diag_errors() == errors_before;
 }
 
 static char *default_output_name(const char *input, const char *suffix)

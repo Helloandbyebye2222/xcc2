@@ -8,7 +8,7 @@ BUILD = build
 BIN   = xcc
 
 # Hand-written sources
-SRCS = src/main.c src/arena.c src/source.c src/cpp/cpp.c src/cpp/macro.c \
+SRCS = src/main.c src/arena.c src/ctx.c src/source.c src/cpp/cpp.c src/cpp/macro.c \
        src/cpp/expr.c src/cpp/include.c src/lexer.c \
        src/ast.c src/type.c src/diag.c src/sema.c \
        src/sema_scope.c src/sema_functab.c src/sema_typedef.c src/sema_struct.c \
@@ -34,7 +34,7 @@ LIR_TEST_SRCS = tests/lir/main.c tests/lir/test.c \
                 tests/lir/licm.c tests/lir/mem2reg.c tests/lir/copy_prop.c \
                 tests/lir/cfg.c tests/lir/regalloc.c \
                 tests/lir/x87.c tests/lir/symtab.c tests/lir/ivset.c
-LIR_TEST_OBJS = $(BUILD)/arena.o $(BUILD)/source.o $(BUILD)/diag.o $(BUILD)/lir.o \
+LIR_TEST_OBJS = $(BUILD)/arena.o $(BUILD)/ctx.o $(BUILD)/source.o $(BUILD)/diag.o $(BUILD)/lir.o \
                 $(BUILD)/lir_cfg.o $(BUILD)/lir_dom.o $(BUILD)/lir_mem2reg.o \
                 $(BUILD)/lir_copy_prop.o $(BUILD)/lir_dce.o $(BUILD)/lir_licm.o \
                 $(BUILD)/lir_algebraic_simplify.o $(BUILD)/lir_strength_reduce.o \
@@ -73,13 +73,20 @@ $(BUILD)/lir-tests: $(LIR_TEST_SRCS) $(LIR_TEST_OBJS)
 
 # ABI classifier unit test (links only the ABI module, types and arena).
 $(BUILD)/abi-classify-test: tests/abi/classify_test.c $(BUILD)/abi_sysv_amd64.o \
-                            $(BUILD)/type.o $(BUILD)/arena.o $(BUILD)/diag.o \
+                            $(BUILD)/type.o $(BUILD)/arena.o $(BUILD)/ctx.o $(BUILD)/diag.o \
                             $(BUILD)/source.o
 	$(CC) $(CFLAGS) $(CPPFLAGS) $^ -o $@
 
-test: $(BIN) $(BUILD)/lir-tests $(BUILD)/abi-classify-test
+# Context unit tests (links the context, arena and diagnostics modules).
+$(BUILD)/ctx-test: tests/ctx/ctx_test.c $(BUILD)/abi_sysv_amd64.o $(BUILD)/type.o \
+                   $(BUILD)/arena.o $(BUILD)/ctx.o $(BUILD)/diag.o \
+                   $(BUILD)/source.o
+	$(CC) $(CFLAGS) $(CPPFLAGS) $^ -o $@
+
+test: $(BIN) $(BUILD)/lir-tests $(BUILD)/abi-classify-test $(BUILD)/ctx-test
 	./$(BUILD)/lir-tests
 	./$(BUILD)/abi-classify-test
+	./$(BUILD)/ctx-test
 	./tests/run.sh
 	./tests/run-cpp.sh
 	./tests/run-cpp-driver.sh

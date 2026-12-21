@@ -5,6 +5,7 @@
  * Memory is carved from large blocks and released all at once; there is no
  * per-object free. Allocation failure and size overflow are fatal. */
 #include "arena.h"
+#include "ctx.h"
 #include "diag.h"
 
 #include <stdint.h>
@@ -12,13 +13,17 @@
 #include <stdlib.h>
 #include <string.h>
 
-typedef struct Block {
-    struct Block *next;
+typedef struct ArenaBlock Block;
+struct ArenaBlock {
+    Block *next;
     size_t used;
     size_t cap;
-} Block;
+};
 
-static Block *head = NULL;
+static XccArena *cur_arena(void)
+{
+    return &xcc_ctx_current()->arena;
+}
 
 #define BLOCK_MIN ((size_t)1 << 16)
 #define ARENA_DEFAULT_ALIGN 16u
@@ -57,13 +62,19 @@ static Block *new_block(size_t need)
     if (cap > SIZE_MAX - sizeof(Block) - extra)
         arena_die_overflow();
 
-    Block *b = malloc(sizeof(Block) + extra + cap);
+    XccArena *a = cur_arena();
+    size_t bytes = sizeof(Block) + extra + cap;
+
+    if (a->limit != 0 && (bytes > a->limit || a->total > a->limit - bytes))
+        arena_die_oom();
+    Block *b = malloc(bytes);
     if (!b)
         arena_die_oom();
-    b->next = head;
+    b->next = a->head;
     b->used = 0;
     b->cap = cap;
-    head = b;
+    a->head = b;
+    a->total += bytes;
     return b;
 }
 
@@ -72,8 +83,9 @@ static void *arena_alloc_align(size_t n, size_t align)
     if (align > ARENA_DEFAULT_ALIGN)
         arena_die_overflow();
 
-    size_t used = head ? align_up_size(head->used, align) : 0;
-    if (!head || used > head->cap || n > head->cap - used) {
+    XccArena *a = cur_arena();
+    size_t used = a->head ? align_up_size(a->head->used, align) : 0;
+    if (!a->head || used > a->head->cap || n > a->head->cap - used) {
         new_block(n);
         used = 0;
     }
@@ -81,8 +93,8 @@ static void *arena_alloc_align(size_t n, size_t align)
     if (n > SIZE_MAX - used)
         arena_die_overflow();
 
-    void *p = block_data(head) + used;
-    head->used = used + n;
+    void *p = block_data(a->head) + used;
+    a->head->used = used + n;
     return p;
 }
 
@@ -106,13 +118,20 @@ char *arena_strdup(const char *s)
     return p;
 }
 
-void arena_free_all(void)
+void arena_release(XccArena *a)
 {
-    Block *b = head;
+    Block *b = a->head;
+
     while (b) {
         Block *next = b->next;
         free(b);
         b = next;
     }
-    head = NULL;
+    a->head = NULL;
+    a->total = 0;
+}
+
+void arena_free_all(void)
+{
+    arena_release(cur_arena());
 }
