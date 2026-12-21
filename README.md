@@ -35,8 +35,6 @@ statements, a C preprocessor, and struct passing that interoperates with GCC.
 
 Main limitations:
 
-- Only one declarator per declaration at file scope: `int a, b;` is rejected
-  there, but accepted inside functions and struct bodies.
 - No old-style (K&R) function definitions and no implicit `int`.
 - No C99 features such as `long long`, variable-length arrays, designated
   initializers or compound literals. `//` comments and mixed declarations and

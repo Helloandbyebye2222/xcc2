@@ -28,8 +28,6 @@ macros and `__XCC__`. See [`src/cpp/README.md`](../src/cpp/README.md).
 
 ## Not supported
 
-- More than one declarator per declaration at file scope (`int a, b;`,
-  `typedef int A, *B;`)
 - Old-style (K&R) function definitions and implicit `int`
 - `long long`, variable-length arrays, designated initializers, compound
   literals, declarations in `for`

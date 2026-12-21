@@ -45,11 +45,39 @@ static Type *parameter_declspec_type(DeclSpec *spec, SourceLoc loc)
    initializer cannot contain another declaration, so one active context is
    sufficient. */
 static DeclSpec *local_declspec;
+/* Specifiers of the file-scope declaration being parsed, and their type. */
+static DeclSpec *file_declspec;
+static Type *file_decl_type;
+
+/* One declarator of a file-scope declaration. Each is recorded as soon as it
+ * is parsed, so later declarators can use its name. */
+static void file_declarator(Declarator *d, Node *init, SourceLoc typedef_loc,
+                            SourceLoc loc)
+{
+    ExternalDecl *external;
+
+    if (file_declspec->storage == STORAGE_TYPEDEF) {
+        if (init)
+            diag_error_at(loc, "typedef '%s' is initialized",
+                          declarator_name(d));
+        typedef_declare(file_decl_type, d, typedef_loc);
+        g_typedef_decls = typedef_decl_append(g_typedef_decls, file_decl_type,
+                                              d, typedef_loc);
+        return;
+    }
+    typedef_hide_name(declarator_name(d), loc);
+    external = external_declaration(file_decl_type, d, file_declspec->storage,
+                                    init, loc);
+    if (external)
+        g_program = external_append(g_program, external);
+}
 
 void parser_reset(void)
 {
     g_program = NULL;
     local_declspec = NULL;
+    file_declspec = NULL;
+    file_decl_type = NULL;
 }
 %}
 
@@ -185,22 +213,20 @@ toplevel:
               func_new_decl(ty, $2, $1->storage, 1, stmt_list_head($6),
                             LOC(@2)));
           typedef_hide_name(declarator_name($2), LOC(@2)); }
-  | declaration_specifiers declarator initializer_opt ';'
+  | declaration_specifiers declarator initializer_opt
         {
-            Type *ty = declspec_type($1, LOC(@1));
-            if ($1->storage == STORAGE_TYPEDEF) {
-                if ($3)
-                    diag_error_at(LOC(@2), "typedef '%s' is initialized",
-                                  declarator_name($2));
-                typedef_declare(ty, $2, LOC(@1));
-                g_typedef_decls = typedef_decl_append(g_typedef_decls, ty, $2,
-                                                      LOC(@1));
-                $$ = NULL;
-            } else {
-                typedef_hide_name(declarator_name($2), LOC(@2));
-                $$ = external_declaration(ty, $2, $1->storage, $3, LOC(@2));
-            }
+            file_declspec = $1;
+            file_decl_type = declspec_type($1, LOC(@1));
+            file_declarator($2, $3, LOC(@1), LOC(@2));
         }
+    more_file_declarators ';'
+        { file_declspec = NULL; $$ = NULL; }
+  ;
+
+more_file_declarators:
+    %empty
+  | more_file_declarators ',' declarator initializer_opt
+        { file_declarator($3, $4, LOC(@3), LOC(@3)); }
   ;
 
 /* C89 declaration specifiers may appear in any order. Builtin specifiers are

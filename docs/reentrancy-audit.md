@@ -23,7 +23,7 @@ commit that moves it into the context (`XccCtx`).
 | `ast.o` | `g_typedef_decls`, `literal_head`, `literal_tail`, `next_literal_id` | typedef declarations seen, string literal list and ids | C3 |
 | `ast_const_prop.o` | `binds`, `saved`, `pools_ready`, `scope_start` | const-prop bindings and snapshots | C3 |
 | `lexer.o` | `lexer_cpp` | the active preprocessor | C3 |
-| `parser.o` | `g_program`, `local_declspec`, `yychar`, `yylval`, `yylloc`, `yynerrs` | parse result, parser and Bison state (Bison is not `api.pure` yet) | C3 |
+| `parser.o` | `g_program`, `local_declspec`, `file_declspec`, `file_decl_type`, `yychar`, `yylval`, `yylloc`, `yynerrs` | parse result, parser and Bison state (Bison is not `api.pure` yet) | C3 |
 | `main.o` | `path.0` | static buffer in `resource_include_dir` (driver only) | C4 |
 
 ## Read-only data (no change needed)
